@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "steps": [
+    {
+      "op": "pair_diff",
+      "enabled": true,
+      "params": {
+        "space": "灰度",
+        "gain": 1
+      }
+    }
+  ]
+}

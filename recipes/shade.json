@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "steps": [
+    {
+      "op": "median",
+      "enabled": true,
+      "params": {
+        "k": 3
+      }
+    },
+    {
+      "op": "flat_field",
+      "enabled": true,
+      "params": {
+        "k": 55,
+        "target": 205
+      }
+    },
+    {
+      "op": "sauvola",
+      "enabled": true,
+      "params": {
+        "k": 31,
+        "weight": 0.12
+      }
+    }
+  ]
+}

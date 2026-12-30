@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "steps": [
+    {
+      "op": "crop",
+      "enabled": true,
+      "params": {
+        "x": 55,
+        "y": 5,
+        "width": 30,
+        "height": 68
+      }
+    },
+    {
+      "op": "grayscale",
+      "enabled": true,
+      "params": {}
+    },
+    {
+      "op": "gaussian",
+      "enabled": true,
+      "params": {
+        "k": 5,
+        "sigma": 1
+      }
+    },
+    {
+      "op": "canny",
+      "enabled": true,
+      "params": {
+        "low": 30,
+        "high": 100,
+        "norm": "L2"
+      }
+    },
+    {
+      "op": "morphology",
+      "enabled": true,
+      "params": {
+        "mode": "闭运算",
+        "shape": "椭圆",
+        "k": 3,
+        "n": 1
+      }
+    }
+  ]
+}

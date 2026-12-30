@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "steps": [
+    {
+      "op": "match_lines",
+      "enabled": true,
+      "params": {
+        "method": "SIFT",
+        "count": 850,
+        "check": "比值 + 互检",
+        "ratio": 0.75,
+        "model": "单应",
+        "tolerance": 3,
+        "limit": 65
+      }
+    }
+  ]
+}

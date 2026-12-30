@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "steps": [
+    {
+      "op": "lab_key",
+      "enabled": true,
+      "params": {
+        "red": 32,
+        "green": 137,
+        "blue": 146,
+        "delta": 38
+      }
+    },
+    {
+      "op": "hull_mask",
+      "enabled": true,
+      "params": {
+        "level": 127,
+        "area": 2500,
+        "group": "联合"
+      }
+    }
+  ]
+}

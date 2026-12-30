@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "steps": [
+    {
+      "op": "grayscale",
+      "enabled": true,
+      "params": {}
+    },
+    {
+      "op": "binary",
+      "enabled": true,
+      "params": {
+        "level": 95,
+        "invert": "亮"
+      }
+    },
+    {
+      "op": "fill_holes",
+      "enabled": true,
+      "params": {
+        "level": 127,
+        "connect": "4",
+        "output": "填充结果"
+      }
+    },
+    {
+      "op": "measure",
+      "enabled": true,
+      "params": {
+        "level": 127,
+        "area": 750,
+        "count": 5,
+        "shape": "最小包围圆"
+      }
+    }
+  ]
+}

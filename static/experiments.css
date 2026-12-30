@@ -1,0 +1,223 @@
+#samples {
+  width: auto;
+  max-width: 140px;
+}
+#samples,
+#variable,
+#values {
+  font-size: 13px;
+}
+#pin,
+#board {
+  font-weight: 550;
+  color: #09695e;
+  border: 1px solid #c5e4dd;
+  background: #edf8f4;
+  padding: 4px 8px;
+  white-space: nowrap;
+}
+#board {
+  color: #fff;
+  background: #087d70;
+  border-color: #087d70;
+}
+#resultTitle {
+  white-space: nowrap;
+}
+#duration {
+  white-space: nowrap;
+}
+#types {
+  display: grid;
+  gap: 2px;
+  font-size: 12px;
+}
+#types strong {
+  font-weight: 600;
+  color: #154f48;
+}
+.actionBar {
+  margin: 10px 0;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.actionBar button {
+  flex: auto;
+  font-size: 12px;
+}
+#scan {
+  background: #0b786d;
+  color: white;
+  border-color: #0b786d;
+}
+#liveCode {
+  padding: 9px 10px;
+  background: #f5f7f9;
+  border: 1px solid #dde5e8;
+  border-radius: 8px;
+}
+#liveCode code,
+#variantSteps code,
+.variant code {
+  display: block;
+  font:
+    12px/1.55 ui-monospace,
+    Consolas,
+    monospace;
+  overflow-wrap: anywhere;
+}
+#nativeCall {
+  color: #075f58;
+  font-weight: 600 !important;
+}
+#wrapperCall {
+  margin-top: 5px;
+  color: #53677b;
+}
+#experiments {
+  width: min(1260px, 96vw);
+  max-height: 93dvh;
+  background: #f5f8f8;
+  padding: 18px 22px 24px;
+}
+#experiments .bar,
+#variantInfo .bar {
+  flex-wrap: wrap;
+}
+.boardHead h2 {
+  margin-right: 10px;
+  font-size: 18px;
+}
+.boardHead button.active {
+  background: #0b7368;
+  color: #fff;
+  border-color: #0b7368;
+}
+#sweepControls {
+  padding: 12px;
+  border-radius: 9px;
+  background: #e6efef;
+  margin-bottom: 10px;
+}
+#variable {
+  width: auto;
+}
+#values {
+  flex: 1;
+  min-width: min(160px, 100%);
+}
+#limits {
+  display: block;
+  margin: 6px 0 0;
+}
+#feedback {
+  font-size: 13px;
+  color: #475b65;
+}
+#variants {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(330px, 100%), 1fr));
+  gap: 13px;
+  margin-top: 12px;
+  align-items: stretch;
+}
+.variant {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid #d7e2e4;
+  border-radius: 11px;
+  background: white;
+}
+.variant h3 {
+  font-size: 14px;
+  white-space: nowrap;
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.variant img {
+  width: 100%;
+  height: clamp(176px, 28vh, 360px);
+  object-fit: contain;
+  background: #e8eeef;
+  border-radius: 6px;
+}
+.variant .bar {
+  margin-top: auto;
+}
+.variant strong {
+  color: #0b7368;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.variant code {
+  max-height: 60px;
+  overflow: auto;
+}
+.variant.live {
+  border-color: #079380;
+}
+.variant.failed {
+  background: #fff2e8;
+}
+.variant.failed p {
+  color: #922824;
+}
+#variantSteps > div {
+  border-bottom: 1px solid var(--line);
+  padding: 7px 0;
+}
+#variantSteps strong {
+  font-size: 13px;
+  color: #116d64;
+}
+#variantSteps button {
+  margin-top: 9px;
+}
+#copyText {
+  width: 100%;
+  height: 55vh;
+  margin-top: 14px;
+}
+@media (max-width: 1310px) {
+  article h3 {
+    gap: 5px;
+    padding: 7px;
+  }
+  #pin,
+  #board {
+    font-size: 12px;
+    padding: 4px 6px;
+  }
+  #duration {
+    font-size: 11px;
+  }
+}
+@media (max-width: 1150px) {
+  article h3 {
+    padding: 2px 8px;
+  }
+  #samples {
+    padding: 6px 7px;
+  }
+}
+@media (max-width: 700px) {
+  #experiments {
+    padding: 12px;
+  }
+  .boardHead h2 {
+    width: 100%;
+  }
+  #variants {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #samples {
+    font-size: 12px;
+  }
+  .actionBar button {
+    flex: 1;
+  }
+}

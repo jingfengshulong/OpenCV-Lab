@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "steps": [
+    {
+      "op": "resize",
+      "enabled": true,
+      "params": {
+        "percent": 60,
+        "interp": "区域"
+      }
+    },
+    {
+      "op": "grabcut",
+      "enabled": true,
+      "params": {
+        "x": 60,
+        "y": 7,
+        "width": 17,
+        "height": 60,
+        "iterations": 2,
+        "output": "白底主体"
+      }
+    }
+  ]
+}

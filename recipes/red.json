@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "steps": [
+    {
+      "op": "hsv_mask",
+      "enabled": true,
+      "params": {
+        "h1": 170,
+        "h2": 10,
+        "s": 100,
+        "v": 65
+      }
+    },
+    {
+      "op": "morphology",
+      "enabled": true,
+      "params": {
+        "mode": "开运算",
+        "shape": "椭圆",
+        "k": 5,
+        "n": 1
+      }
+    },
+    {
+      "op": "components",
+      "enabled": true,
+      "params": {
+        "level": 127,
+        "area": 100,
+        "connect": "8"
+      }
+    }
+  ]
+}

@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "steps": [
+    {
+      "op": "perspective",
+      "enabled": true,
+      "params": {
+        "x1": 18.0225,
+        "y1": 7.9777,
+        "x2": 87.985,
+        "y2": 15.9555,
+        "x3": 95.995,
+        "y3": 89.9814,
+        "x4": 5.0063,
+        "y4": 94.9907
+      }
+    },
+    {
+      "op": "crop",
+      "enabled": true,
+      "params": {
+        "x": 4,
+        "y": 19,
+        "width": 92,
+        "height": 76
+      }
+    },
+    {
+      "op": "chromaticity",
+      "enabled": true,
+      "params": {
+        "floor": 30
+      }
+    }
+  ]
+}

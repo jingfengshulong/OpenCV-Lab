@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "steps": [
+    {
+      "op": "perspective",
+      "enabled": true,
+      "params": {
+        "x1": 59,
+        "y1": 8,
+        "x2": 78,
+        "y2": 8,
+        "x3": 84,
+        "y3": 69,
+        "x4": 55,
+        "y4": 69
+      }
+    },
+    {
+      "op": "resize",
+      "enabled": true,
+      "params": {
+        "percent": 65,
+        "interp": "区域"
+      }
+    },
+    {
+      "op": "clahe",
+      "enabled": true,
+      "params": {
+        "clip": 2.0,
+        "tiles": 8
+      }
+    },
+    {
+      "op": "orb",
+      "enabled": true,
+      "params": {
+        "count": 120,
+        "threshold": 18,
+        "levels": 6
+      }
+    }
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "steps": [
+    {
+      "op": "grayscale",
+      "enabled": true,
+      "params": {}
+    },
+    {
+      "op": "gabor",
+      "enabled": true,
+      "params": {
+        "angle": 0,
+        "period": 10,
+        "sigma": 5
+      }
+    },
+    {
+      "op": "binary",
+      "enabled": true,
+      "params": {
+        "level": 130,
+        "invert": "亮"
+      }
+    }
+  ]
+}

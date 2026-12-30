@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "steps": [
+    {
+      "op": "grayscale",
+      "enabled": true,
+      "params": {}
+    },
+    {
+      "op": "gaussian",
+      "enabled": true,
+      "params": {
+        "k": 5,
+        "sigma": 1.5
+      }
+    },
+    {
+      "op": "canny",
+      "enabled": true,
+      "params": {
+        "low": 55,
+        "high": 145,
+        "norm": "L2"
+      }
+    }
+  ]
+}

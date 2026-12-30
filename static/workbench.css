@@ -1,0 +1,381 @@
+.undo {
+  display: flex;
+  gap: 4px;
+}
+.undo button {
+  font-size: 13px;
+  padding: 5px 8px;
+}
+#types {
+  overflow-wrap: anywhere;
+}
+#editGeo {
+  margin-top: 12px;
+  width: 100%;
+  color: #066657;
+  background: #e2f6ef;
+  border: 1px solid #9dd7ca;
+  font-weight: 600;
+}
+#templateTools {
+  margin-top: 10px;
+  background: #edf6f5;
+  padding: 12px;
+  border-radius: 10px;
+}
+#templateTools .bar {
+  flex-wrap: wrap;
+}
+#thumb {
+  max-width: 100%;
+  max-height: 100px;
+}
+#templateName {
+  overflow-wrap: anywhere;
+}
+#geometry,
+#inspector {
+  width: min(1180px, 96vw);
+  max-height: 95dvh;
+}
+#geometry .bar,
+#inspector .bar {
+  flex-wrap: wrap;
+}
+.geoGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 260px;
+  gap: 20px;
+  align-items: start;
+}
+.geoStage {
+  height: min(66vh, 750px);
+  min-height: 280px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: #152832;
+  border-radius: 10px;
+  overflow: hidden;
+}
+#geoCanvas,
+#wipe {
+  display: block;
+  touch-action: none;
+  cursor: crosshair;
+}
+.coords {
+  padding: 15px;
+  border-radius: 10px;
+  background: #eff5f4;
+}
+#geoNumbers label {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  align-items: center;
+  gap: 5px;
+  margin: 8px 0;
+  color: #344e56;
+  font-size: 13px;
+}
+#geoNumbers input {
+  padding: 6px;
+  font-variant-numeric: tabular-nums;
+}
+#geoOutput {
+  color: var(--accent);
+  font-weight: 600;
+}
+#geoError {
+  color: #ad3d20;
+}
+#pixel {
+  font-family: monospace;
+  overflow-wrap: anywhere;
+}
+.view img {
+  cursor: crosshair;
+}
+#plane {
+  width: auto;
+}
+#wipe {
+  position: relative;
+  user-select: none;
+}
+#wipe img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+#divider {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: white;
+  box-shadow: 0 0 6px #0008;
+  pointer-events: none;
+}
+#divider:after {
+  content: "↔";
+  display: block;
+  position: absolute;
+  top: 50%;
+  left: -14px;
+  background: white;
+  border-radius: 50%;
+  width: 30px;
+  line-height: 30px;
+  text-align: center;
+  box-shadow: 0 1px 6px #0004;
+}
+#charts section {
+  background: #f0f6f5;
+  border-radius: 8px;
+  padding: 12px;
+  margin-bottom: 10px;
+}
+#charts canvas {
+  width: 100%;
+  height: 88px;
+}
+#charts p {
+  margin: 4px 0;
+  font-variant-numeric: tabular-nums;
+}
+#charts output {
+  font: 12px/1.6 monospace;
+}
+#inspector .geoGrid > div > .bar {
+  margin-top: 8px;
+  white-space: nowrap;
+}
+#desk > .bar {
+  flex-wrap: wrap;
+}
+#desk > .bar button {
+  white-space: nowrap;
+}
+#panel input[type="number"] {
+  width: 106px;
+}
+@media (max-width: 1150px) {
+  #name {
+    max-width: 21%;
+  }
+  #desk > .bar {
+    gap: 4px;
+  }
+  #desk > .bar button {
+    padding: 5px 7px;
+  }
+}
+@media (max-width: 820px) {
+  .geoGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .geoStage {
+    height: 43vh;
+  }
+  #geometry,
+  #inspector {
+    padding: 12px;
+  }
+  .geoGrid {
+    gap: 10px;
+  }
+  #geoNumbers label {
+    grid-template-columns: 90px 1fr 1fr;
+  }
+  #geometry .bar button {
+    padding: 5px 8px;
+  }
+  #geometry h2 {
+    width: 100%;
+  }
+}
+@media (max-width: 580px) {
+  #name {
+    width: 100%;
+    max-width: 100%;
+  }
+  #desk > .bar {
+    font-size: 11px;
+  }
+  .geoStage {
+    min-height: 200px;
+  }
+}
+#split {
+  flex: 1;
+}
+#inspector .geoGrid > div > .bar {
+  flex-wrap: nowrap;
+}
+#resume[hidden] {
+  display: none;
+}
+#geoNumbers input {
+  max-width: 100%;
+}
+@media (min-width: 901px) and (max-width: 1050px) {
+  header {
+    gap: 4px;
+    padding: 10px 12px;
+  }
+  header button {
+    font-size: 12px;
+    padding: 5px 8px;
+  }
+  .brand {
+    font-size: 17px;
+  }
+}
+
+#metrics {
+  margin-top: 10px;
+  background: #112f3a;
+  color: #e9fffa;
+  padding: 12px;
+  border-radius: 10px;
+  font-size: 13px;
+}
+#metricGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+  margin: 12px 0;
+  font-variant-numeric: tabular-nums;
+}
+#metricGrid strong {
+  display: block;
+  color: #91eed6;
+  font-size: 15px;
+}
+#metrics small,
+#metrics p {
+  color: #bdd3d8;
+  font-size: 12px;
+}
+#metrics button {
+  color: #123e44;
+  background: #a8f1df;
+  border: 0;
+}
+#transform {
+  margin-top: 8px;
+}
+#matrix {
+  overflow: auto;
+  font-size: 11px;
+  color: #fff;
+  white-space: pre;
+}
+#atlasRef {
+  margin-top: 6px;
+  font-size: 12px;
+  color: #11675b;
+  width: 100%;
+}
+#metrics.stale {
+  visibility: hidden;
+}
+#transform summary {
+  color: #a8f1df;
+}
+#drawMarks,
+#saveMask,
+#trialMask,
+#closePoly {
+  width: 100%;
+  margin: 8px 0;
+  background: #e2f6ef;
+  border-color: #9dd7ca;
+  color: #066657;
+}
+#paintDialog {
+  width: min(1180px, 96vw);
+  max-height: 96dvh;
+}
+#paintDialog .bar {
+  flex-wrap: wrap;
+}
+.paintGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 260px;
+  gap: 16px;
+  margin-top: 14px;
+}
+.paintStage {
+  background: #142b37;
+  border-radius: 10px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 320px;
+}
+#paintPad {
+  display: block;
+  max-width: 100%;
+  max-height: 72dvh;
+  touch-action: none;
+  cursor: crosshair;
+}
+.paintTools h3 {
+  margin: 4px 0 10px;
+}
+.paintTools p {
+  font-size: 13px;
+  margin: 10px 0;
+}
+.paintTools hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+.paintTools .chosen {
+  background: #173f48;
+  color: white;
+}
+#classes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin: 14px 0;
+}
+#classes button:before {
+  content: "";
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  background: var(--pigment);
+  border-radius: 50%;
+  margin-right: 5px;
+}
+#paintStatus {
+  color: #9c4b1b;
+}
+#after.alpha,
+#backLayer.alpha {
+  background: repeating-conic-gradient(#e1e9eb 0 25%, #fff 0 50%) 0/18px 18px;
+}
+@media (max-width: 780px) {
+  .paintGrid {
+    grid-template-columns: 1fr;
+  }
+  .paintStage {
+    min-height: 100px;
+  }
+  #paintPad {
+    max-height: 45dvh;
+  }
+}
+
+#wrapperCall,
+#variantSteps code,
+.variant code {
+  max-height: 9em;
+  overflow: auto;
+}

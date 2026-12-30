@@ -1,0 +1,58 @@
+{
+  "version": 1,
+  "steps": [
+    {
+      "op": "resize",
+      "enabled": true,
+      "params": {
+        "percent": 60,
+        "interp": "区域"
+      }
+    },
+    {
+      "op": "grabcut",
+      "enabled": true,
+      "params": {
+        "x": 60,
+        "y": 7,
+        "width": 17,
+        "height": 60,
+        "iterations": 2,
+        "output": "前景掩模"
+      }
+    },
+    {
+      "op": "morphology",
+      "enabled": true,
+      "params": {
+        "mode": "闭运算",
+        "shape": "椭圆",
+        "k": 5,
+        "n": 1
+      }
+    },
+    {
+      "op": "region_filter",
+      "enabled": true,
+      "params": {
+        "level": 127,
+        "area": 400,
+        "max_area": 100,
+        "min_ratio": 0.0,
+        "max_ratio": 0.0,
+        "edge": "保留",
+        "mode": "最大一个"
+      }
+    },
+    {
+      "op": "polygons",
+      "enabled": true,
+      "params": {
+        "level": 127,
+        "area": 400,
+        "epsilon": 0.6,
+        "sides": 0
+      }
+    }
+  ]
+}
