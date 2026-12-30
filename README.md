@@ -4,6 +4,18 @@
 
 [101 个算子及参数](OPERATORS.md) · [实测与交接](HANDOFF.md) · [阶段记录](PROGRESS.md)
 
+## 界面预览
+
+以下截图取自本地实际运行的 OpenCV Lab，使用项目内置样图。
+
+**工作区：** 原图与 Canny 边缘实时对照，右侧调整参数并查看实际 OpenCV 调用，下方管理处理流水线。
+
+![OpenCV Lab 工作区与 Canny 边缘预览](docs/images/workbench.webp)
+
+**效果图鉴：** 浏览算子推荐效果、函数和参数，并将配置追加到当前流水线。
+
+![OpenCV Lab 效果图鉴](docs/images/gallery.webp)
+
 ## 启动
 
 建议使用 64 位 CPython 3.11 或 3.12 和较新的 Chrome、Edge 或 Chromium。请从项目根目录启动。
