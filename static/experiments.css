@@ -221,3 +221,11 @@
     flex: 1;
   }
 }
+
+#multiBoard { width: min(1240px, 96vw); max-height: 93dvh; }
+#multiCards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(225px, 100%), 1fr)); gap: 10px; }
+#multiCards section { min-width: 0; padding: 12px; border: 1px solid #ccd9d8; border-radius: 9px; }
+#multiCards h3 { overflow-wrap: anywhere; margin: 0 0 6px; }
+#multiCards figure { margin: 10px 0 0; }
+#multiCards figcaption { font-size: 12px; margin-bottom: 4px; }
+#multiCards img { display: block; width: 100%; height: 150px; object-fit: contain; background: #eef2f2; }
