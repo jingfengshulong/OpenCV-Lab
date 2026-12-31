@@ -333,6 +333,77 @@ def pair_mask(a, level, side, *, template_image=None):
     return cv2.copyTo(a, mask)
 
 
+@op(
+    PAIR,
+    "双图直方图比较",
+    "compareHist",
+    "imgproc__hist",
+    "比较两图各自归一化的全图分布，忽略像素位置。可检查检索预处理对颜色分布的影响。灰度图请选灰度。",
+    "灰度 / 同输入",
+    choice(
+        "space",
+        "分布",
+        "HSV H-S",
+        ["HSV H-S", "Lab a-b", "灰度"],
+        "H-S 统计色相和饱和度，a-b 统计色度，两者均忽略明度。灰度只比较亮度。",
+    ),
+    num(
+        "bins",
+        "每轴分箱数",
+        16,
+        2,
+        64,
+        "彩色用二维联合直方图。分箱越细，越容易受色偏和噪声影响。",
+    ),
+    choice(
+        "view",
+        "输出",
+        "偏多区域",
+        ["偏多区域", "重合区域", "保留输入"],
+        "偏多图越亮，参考图中该箱占比相对输入越低。重合图取反。保留输入只测量，方便继续处理。",
+    ),
+    source="灰度或 BGR 双图，可不同尺寸",
+    external=True,
+)
+def pair_hist(a, space, bins, view, *, template_image=None):
+    ref = require_reference(template_image)
+    if space == "灰度":
+        convert = gray
+        channels, ranges = [0], [0, 256]
+    else:
+        hsv = space == "HSV H-S"
+        channels = [0, 1] if hsv else [1, 2]
+        ranges = [0, 180 if hsv else 256, 0, 256]
+
+        def convert(img):
+            return cv2.cvtColor(
+                bgr(img), cv2.COLOR_BGR2HSV if hsv else cv2.COLOR_BGR2Lab
+            )
+
+    def distribution(img):
+        counts = cv2.calcHist([img], channels, None, [bins] * len(channels), ranges)
+        return counts / (img.shape[0] * img.shape[1])
+
+    src = convert(a)
+    p, q = distribution(src), distribution(convert(ref))
+    # 相同分布固定为精确端点，避免 float32 归一化产生微小差异。
+    if np.array_equal(p, q):
+        info = dict(intersection=1.0, bhattacharyya=0.0)
+    else:
+        info = dict(
+            intersection=min(1.0, cv2.compareHist(p, q, cv2.HISTCMP_INTERSECT)),
+            bhattacharyya=cv2.compareHist(p, q, cv2.HISTCMP_BHATTACHARYYA),
+        )
+    if view == "保留输入":
+        return a, info
+
+    # 将每个箱的重合质量均分给命中该箱的输入像素，量化前全图均值即直方图交集。
+    overlap = np.minimum(p, q)
+    np.divide(overlap, p, out=overlap, where=p > 0)
+    image = cv2.calcBackProject([src], channels, overlap, ranges, 255)
+    return (cv2.bitwise_not(image) if view == "偏多区域" else image), info
+
+
 HELPERS = {}
 for func in [sift, akaze, brisk]:
     HELPERS[func.__name__] = (feature_input, keypoint_map)
@@ -340,3 +411,4 @@ for func in [match_lines, register_pair]:
     HELPERS[func.__name__] = (require_reference, feature_input, correspond)
 for func in [pair_diff, pair_blend, pair_mask]:
     HELPERS[func.__name__] = (require_reference, same_grid)
+HELPERS["pair_hist"] = (require_reference,)

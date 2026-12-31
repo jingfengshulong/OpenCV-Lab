@@ -63,7 +63,7 @@ def verify(b, folder):
     t.click("#galleryOpen")
     outputs(6)
     assert t.evaluate("stat.cards.length") == 6
-    expect(t.locator("#galleryCount")).to_contain_text("101 个算子")
+    expect(t.locator("#galleryCount")).to_contain_text("102 个算子")
     t.click("#galleryNext")
     outputs(6)
     expect(t.locator("#galleryPage")).to_have_text("2 / 17")
@@ -121,6 +121,16 @@ def verify(b, folder):
     expect(page.locator("#title")).to_have_text("相位相关平移", timeout=20000)
     expect(page.locator("#templateName")).to_contain_text("右移 24")
     expect(page.locator("#metricGrid")).to_contain_text("23.993", timeout=20000)
+    page.close()
+    t.select_option("#gallerySource", "recommended")
+    t.fill("#galleryQuery", "compareHist")
+    expect(t.locator('[data-card="pair_hist"] .galleryOutput')).to_be_visible()
+    with context.expect_page() as opened:
+        t.click(".galleryCard a[href*='demo=']")
+    page = opened.value
+    expect(page.locator("#title")).to_have_text("双图直方图比较", timeout=20000)
+    expect(page.locator("#metricGrid")).to_contain_text("交集", timeout=20000)
+    expect(page.locator("#templateName")).to_contain_text("航图原版")
     page.close()
     t.fill("#galleryQuery", "phase_only")
     outputs(1)

@@ -605,6 +605,15 @@ function measurements(data) {
     $("saveMask").onclick = data.mask
       ? () => download("mask.png", data.mask.url)
       : null;
+  } else if (d.op === "pair_hist") {
+    $("metricTitle").textContent = d.params.space + " · 全图分布";
+    add("交集 · 越高越近", pct(d.intersection));
+    add("巴氏距离 · 越低越近", d.bhattacharyya.toFixed(4));
+    $("metricNote").textContent =
+      (d.params.view === "保留输入"
+        ? "本步保留输入像素。"
+        : "同一分箱内的像素同亮。") +
+      "两项指标均忽略位置，颜色相近的不同物体也可能得分相似。";
   } else if (d.op === "pair_diff") {
     $("metricTitle").textContent = "全图差异";
     add("灰度 MAE", d.mae_gray.toFixed(2));
