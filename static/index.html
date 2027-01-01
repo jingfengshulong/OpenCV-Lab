@@ -9,12 +9,30 @@
     <link rel="stylesheet" href="workbench.css" />
     <link rel="stylesheet" href="experiments.css" />
     <link rel="stylesheet" href="gallery.css" />
+    <script defer src="operator-search.js"></script>
     <script defer src="gallery.js"></script>
+    <script defer src="morphology.js"></script>
+    <script defer src="tone-curve.js"></script>
+    <script defer src="geometry-csv.js"></script>
+    <script defer src="edit-groups.js"></script>
     <script defer src="lab.js"></script>
     <script defer src="paint.js"></script>
     <script defer src="geometry.js"></script>
+    <script defer src="landmarks.js"></script>
+    <script defer src="analysis-metrics.js"></script>
+    <script defer src="line-profile.js"></script>
     <script defer src="analysis.js"></script>
+    <script defer src="region-inspector.js"></script>
+    <script defer src="line-inspector.js"></script>
+    <script defer src="color-picker.js"></script>
+    <script defer src="frequency-picker.js"></script>
+    <script defer src="scan-ranking.js"></script>
+    <script defer src="scan-csv.js"></script>
+    <script defer src="contact-sheet.js"></script>
     <script defer src="experiments.js"></script>
+    <script defer src="storyboard.js"></script>
+    <script defer src="recipe-shelf.js"></script>
+    <script defer src="recipe-shelf-ui.js"></script>
   </head>
   <body>
     <header>
@@ -25,8 +43,8 @@
       <div class="undo">
         <button id="resume" hidden title="恢复此标签页刷新前的原图和配方">
           恢复编辑</button
-        ><button id="undo" title="撤销上次流水线编辑" disabled>↶ 撤销</button
-        ><button id="redo" title="重做" disabled>↷</button>
+        ><button id="undo" title="撤销上次流水线编辑（Ctrl/⌘+Z）" aria-keyshortcuts="Control+Z Meta+Z" disabled>↶ 撤销</button
+        ><button id="redo" aria-label="重做" title="重做（Ctrl/⌘+Shift+Z 或 Ctrl+Y）" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y" disabled>↷</button>
       </div>
       <div class="grow"></div>
       <select id="samples" aria-label="选择内置样图">
@@ -36,8 +54,9 @@
         hidden
         id="file"
         type="file"
-        accept="image/png,image/jpeg,image/webp,image/bmp"
+        accept="image/png,image/jpeg,image/webp,image/bmp,image/tiff,.tif,.tiff"
       />
+      <input hidden id="resumeFile" type="file" accept="image/png,image/jpeg,image/webp,image/bmp,image/tiff,.tif,.tiff" />
       <button id="python" disabled>〈/〉 Python 代码</button
       ><button class="primary" id="download" disabled>↓ 保存预览</button>
     </header>
@@ -49,13 +68,19 @@
         </h2>
         <input
           type="search"
-          placeholder="搜索名称、函数或类别"
+          placeholder="搜索名称、函数或参数，可用空格组合"
           aria-label="搜索算子"
           id="search"
         />
         <select id="filter" aria-label="按类别筛选">
           <option value="">全部类别</option></select
-        ><small>点击替换当前步骤，＋ 追加</small>
+        >
+        <label class="favorite-filter">
+          <input id="favoritesOnly" type="checkbox" aria-controls="library" />
+          只看收藏
+        </label>
+        <small id="favoriteStorageNote" role="status" hidden>浏览器未允许保存，收藏仅在本页有效。</small>
+        <small>点名称替换当前步骤，＋ 追加，☆ 收藏</small>
         <div id="library"></div>
       </aside>
       <section id="desk">
@@ -98,7 +123,7 @@
         <div class="bar info">
           <span id="status" role="status">正在载入…</span
           ><span class="grow"></span
-          ><span id="pixel">全分辨率计算 · 悬停查看像素</span>
+          ><span id="pixel" title="坐标从左上 0 起，读取当前 uint8 处理 PNG；16 位输入按 1/257 转为 uint8，非原始 16 位值。">处理图 uint8 · 悬停查看像素</span>
         </div>
         <div id="notice" role="alert" hidden></div>
         <section class="flow">
@@ -115,6 +140,10 @@
                 <option value="flange-water">支架 · 手绘分水岭</option>
               </optgroup>
               <optgroup label="同时替换主图和参考图">
+                <option value="impulse-median-score">航图 · 固定椒盐 → 中值 → PSNR</option>
+                <option value="motion-restore-score">标板 · 已知运动核恢复 → PSNR</option>
+                <option value="atlas-ssim">航图 · 配准 → 结构相似度 SSIM</option>
+                <option value="flange-mask-score">支架 · 清理分割 → IoU / Dice</option>
                 <option value="atlas-lines">航图双视角 · 匹配连线</option>
                 <option value="atlas-align">航图双视角 · 配准叠加</option>
                 <option value="atlas-before">航图双视角 · 配准前差异</option>
@@ -129,17 +158,24 @@
               <option value="outline">主体 · 多边形</option>
               <option value="sun">几何 · 太阳圆周</option>
               <option value="shape">灯塔 · 形状轮廓</option>
+              <option value="dct-log">纹理与轮廓 · DCT → LoG</option>
               <option value="red">红色前景 · 连通域</option>
               <option value="rectify">透视拉正 · ORB</option>
             </select>
+            <button id="openStory" disabled>步骤总览</button>
             <button id="load">载入 JSON</button
             ><input id="json" type="file" hidden accept=".json" />
             <button id="save">保存配方</button>
+            <button id="openShelf" title="在此浏览器中命名保存和复用配方">我的配方</button>
+            <button id="packet" disabled title="下载整条配方、输入和参考图（如需）、最终结果与可复跑脚本">下载实验包 ZIP</button>
+            <button id="restorePacket" disabled title="从本实验台下载的 ZIP 一次恢复输入、所需参考图与配方">恢复实验包 ZIP</button>
+            <input id="packetFile" type="file" hidden accept=".zip,application/zip" />
           </div>
           <div id="steps"></div>
           <div class="bar controls">
             <button id="left" title="前移">← 前移</button
             ><button id="right" title="后移">后移 →</button>
+            <button id="duplicate" disabled>复制此步</button>
             <button id="enable">禁用</button><button id="remove">删除</button>
             <span class="grow"></span><button id="intermediate">当前步骤</button
             ><button id="final" class="active">最终结果</button>
@@ -155,6 +191,7 @@
           <h1 id="title"></h1>
           <a id="doc" target="_blank" rel="noreferrer"></a>
           <p id="desc"></p>
+          <button id="editLandmarks" class="primary" hidden>选取三对对应点</button>
           <button id="drawMarks" hidden>编辑标注</button>
           <button id="saveMask" hidden>↓ 本步掩码 PNG</button>
           <div id="types"></div>
@@ -164,8 +201,24 @@
               <span class="grow"></span
               ><button id="saveReport">↓ 数据 JSON</button>
             </div>
+            <button id="saveGeometryCsv" hidden disabled>↓ 本步测量 CSV</button>
             <div id="metricGrid"></div>
-            <p id="metricNote"></p>
+            <div id="metricNote"></div>
+            <details id="geometryTable" hidden>
+              <summary id="geometryTableTitle">查看对象明细</summary>
+              <p id="geometryTableHint"></p>
+              <div class="geometryTableScroll" tabindex="0" role="region" aria-label="本步对象测量数据，可横向滚动">
+                <table aria-label="本步对象测量">
+                  <thead><tr id="geometryColumns"></tr></thead>
+                  <tbody id="geometryRows"></tbody>
+                </table>
+              </div>
+              <div class="geometryPagination">
+                <button type="button" id="geometryPrev" disabled>上一页</button>
+                <span id="geometryPage" role="status" aria-live="polite"></span>
+                <button type="button" id="geometryNext" disabled>下一页</button>
+              </div>
+            </details>
             <details id="transform" hidden>
               <summary>输入 → 参考 · 3 × 3 矩阵</summary>
               <pre id="matrix"></pre>
@@ -180,17 +233,20 @@
             >
               复制本步脚本
             </button>
+            <button id="exportStep" disabled title="下载本步输入、独立脚本和单步配方">导出本步</button>
           </div>
           <div id="liveCode">
             <code id="nativeCall"></code><code id="wrapperCall"></code>
           </div>
+          <button id="pickFrequency" hidden>在本步输入的频谱上选峰</button>
+          <button id="pickLab" hidden>从本步输入图吸取目标色</button>
           <button id="editGeo" hidden>在本步输入图上选取</button>
           <section id="templateTools" hidden>
             <input
               id="templateFile"
               type="file"
               hidden
-              accept="image/png,image/jpeg,image/webp,image/bmp"
+              accept="image/png,image/jpeg,image/webp,image/bmp,image/tiff,.tif,.tiff"
             />
             <div class="bar">
               <button id="pickTemplate">上传参考图</button
@@ -275,10 +331,12 @@
             <option value="recommended">推荐样图 · 按算子选择</option>
             <option value="current">当前原图 · 不含处理步骤</option>
           </select>
+          <label class="favorite-filter"><input type="checkbox" id="galleryFavoritesOnly" aria-controls="galleryGrid" />只看收藏</label>
           <button id="galleryBefore" aria-pressed="false">对照原图</button>
         </div>
         <div id="galleryGroups" aria-label="对照实验"></div>
         <p id="galleryNote"></p>
+        <small id="galleryFavoriteStorageNote" role="status" hidden>浏览器未允许保存，收藏仅在本页有效。</small>
       </div>
       <div id="galleryScroll"><div id="galleryGrid"></div></div>
       <div class="bar galleryFoot">
@@ -288,6 +346,15 @@
         <strong id="galleryPage"></strong>
         <button id="galleryNext">下一页 →</button>
       </div>
+    </dialog>
+    <dialog id="stepExport" aria-labelledby="stepTitle">
+      <div class="bar">
+        <h2 id="stepTitle"></h2>
+        <span class="grow"></span><button id="exitStepExport">关闭</button>
+      </div>
+      <p id="stepInfo" role="status"></p>
+      <div id="stepFiles" class="bar actionBar"></div>
+      <code id="stepCommand"></code>
     </dialog>
     <dialog id="code">
       <div class="bar">
@@ -326,19 +393,43 @@
         </div>
       </div>
     </dialog>
+    <dialog id="landmarks" aria-labelledby="landmarkTitle">
+      <div class="bar">
+        <h2 id="landmarkTitle">三对点仿射配准</h2>
+        <span class="grow"></span>
+        <button id="cancelLandmarks">取消</button>
+        <button id="applyLandmarks" class="primary" disabled>应用三对点</button>
+      </div>
+      <p>选一个编号，再在两图上点击同一特征。可拖动或输入像素坐标微调。左上为 (0, 0)，向右、向下为正。</p>
+      <div id="landmarkControls" hidden>
+        <div class="bar" id="landmarkPairs" role="group" aria-label="编辑对应点">
+          <button>第 1 对</button><button>第 2 对</button><button>第 3 对</button>
+        </div>
+        <div id="landmarkViews"></div>
+      </div>
+      <p id="landmarkStatus" role="status"></p>
+    </dialog>
     <dialog id="inspector">
       <div class="bar">
         <h2>擦拭对照与通道统计</h2>
         <span class="grow"></span>
+        <label>比较基准
+          <select id="inspectBase">
+            <option value="original">原图</option>
+            <option value="step_input">步骤输入</option>
+          </select>
+        </label>
         <select id="plane" aria-label="分析通道">
           <option value="gray">灰度</option>
           <option value="0">红 R</option>
           <option value="1">绿 G</option>
           <option value="2">蓝 B</option>
         </select>
+        <button id="saveInspect" title="保存两张图各通道读数，不含图片">下载统计 JSON</button>
         <button id="exitInspect">关闭</button>
       </div>
-      <p id="compareNote"></p>
+      <p id="compareNote" role="status"></p>
+      <p id="segmentNote" role="status" hidden></p>
       <div class="geoGrid">
         <div>
           <div class="geoStage">
@@ -348,10 +439,17 @@
                 alt="原图"
               />
               <div id="divider"></div>
+              <div id="profileMarker" hidden aria-hidden="true"></div>
+              <svg id="segmentOverlay" aria-hidden="true">
+                <rect id="regionOutline" fill="none" stroke="#ffce55" stroke-width="2" />
+                <line stroke="#ffce55" stroke-width="2" />
+                <circle r="5" fill="#49e4c7" />
+                <circle r="5" fill="#ffce55" />
+              </svg>
             </div>
           </div>
-          <div class="bar">
-            <span>原图</span
+          <div class="bar" id="splitTools">
+            <span id="baseLabel">原图</span
             ><input
               id="split"
               type="range"
@@ -361,6 +459,50 @@
               aria-label="分界位置"
             /><span>结果</span>
           </div>
+          <details id="profileDetails">
+            <summary>像素强度剖面与矩形统计</summary>
+            <div class="bar">
+              <label>测量 <select id="profileAxis">
+                <option value="row">水平行</option>
+                <option value="column">垂直列</option>
+                <option value="segment">两点连线</option>
+                <option value="region">矩形统计</option>
+              </select></label>
+              <label id="gridChoice" hidden>测量图 <select id="profileGrid">
+                <option value="after">结果</option>
+                <option value="before">基准</option>
+              </select></label>
+              <label>基准行 / 列 <input id="profilePos" type="range" min="0" max="0" value="0" step="1" /></label>
+              <button id="saveProfile">下载剖面 CSV</button>
+            </div>
+            <div id="segmentControls" hidden>
+              <span>起点
+                <label>x <input type="number" aria-label="起点 x" /></label>
+                <label>y <input type="number" aria-label="起点 y" /></label>
+              </span>
+              <span>终点
+                <label>x <input type="number" aria-label="终点 x" /></label>
+                <label>y <input type="number" aria-label="终点 y" /></label>
+              </span>
+              <button id="clearSegment">重选</button>
+            </div>
+            <output id="profileInfo" aria-live="polite"></output>
+            <div id="regionStats" hidden>
+              <table aria-label="矩形选区通道统计">
+                <thead><tr><th>通道</th><th>均值</th><th>标准差</th><th>最小</th><th>最大</th></tr></thead>
+                <tbody id="regionRows"></tbody>
+              </table>
+              <div>
+                <strong id="regionCaption"></strong>
+                <canvas id="regionHistogram" width="512" height="108" role="img" aria-labelledby="regionCaption"></canvas>
+                <div class="bar"><span>0</span><span>128</span><span>255</span></div>
+              </div>
+            </div>
+            <small id="regionHint" hidden>两个角点都计入，左上为 (0, 0)。表中为总体标准差。选区直方图随上方通道切换，纵轴为 log(1 + 频数)。仅测量，不裁剪。</small>
+            <canvas id="profilePlot" width="640" height="116" role="img" aria-label="基准实线、结果虚线的强度曲线，数据可下载为 CSV"></canvas>
+            <small id="segmentHint" hidden>左上角为 (0, 0)，x 向右，y 向下。按长轴每像素取最近像素中心，含两端。横轴为直线距离（px），纵轴为所选通道强度（0–255）。CSV 含灰度和 B、G、R。</small>
+            <small id="scanHint">绿实线为基准，橙虚线为结果；纵轴 0–255。横轴按各自首末像素对齐，不是几何配准。滑块支持方向键逐像素移动。</small>
+          </details>
         </div>
         <div id="charts"></div>
       </div>
@@ -376,20 +518,48 @@
       <p id="boardHelp"></p>
       <div id="sweepControls" hidden>
         <div class="bar">
+          <label for="variable">第一参数</label>
           <select id="variable" aria-label="扫描参数"></select>
           <input
             id="values"
             aria-label="扫描取值"
-            placeholder="3 至 6 个数值，逗号分隔"
+            placeholder="取值以逗号分隔"
           />
+        </div>
+        <div class="bar">
+          <label for="variable2">第二参数（可选）</label>
+          <select id="variable2"></select>
+          <input id="values2" aria-label="第二参数取值" placeholder="2 或 3 个不同值" hidden />
+        </div>
+        <div class="bar">
           <button id="startScan" class="primary">开始扫描</button
           ><button id="stopScan" disabled>停止</button>
         </div>
         <small id="limits"></small>
+        <div class="bar">
+          <label for="scanMetric">比较指标</label>
+          <select id="scanMetric" disabled><option>暂无数值报告</option></select>
+          <label for="rankOrder">候选排序</label>
+          <select id="rankOrder" disabled>
+            <option value="">不排序</option><option value="high">越大越优先</option><option value="low">越小越优先</option>
+          </select>
+          <button id="saveTable" disabled>导出扫描表 JSON</button>
+          <button id="saveCsv" disabled title="每个已返回组合一行，含所有标量指标">导出 CSV</button>
+        </div>
+        <details id="scanHeat" hidden>
+          <summary>双参数指标热图</summary>
+          <small id="heatLegend"></small>
+          <table aria-describedby="heatLegend" id="heatGrid"></table>
+        </details>
+        <div id="scanRanking" hidden>
+          <small id="rankSummary" role="status"></small>
+          <div class="bar" id="rankChoices" aria-label="排名靠前的组合"></div>
+        </div>
       </div>
       <div class="bar">
         <span id="feedback" role="status"></span><span class="grow"></span
-        ><button id="clearPins">清空快照</button>
+        ><button id="saveComparison" disabled title="在本地拼接当前对照卡片，不含源文件名">导出对照 PNG</button>
+        <button id="clearPins">清空快照</button>
       </div>
       <div id="variants"></div>
     </dialog>
@@ -398,11 +568,57 @@
         <h2 id="variantTitle"></h2>
         <span class="grow"></span><button id="copyVariant">复制脚本</button
         ><button id="saveVariant">下载 .py</button
+        ><button id="saveVariantRecipe">下载完整配方 JSON</button
         ><button id="exitInfo">关闭</button>
       </div>
       <p id="variantNote"></p>
       <div id="variantSteps"></div>
       <pre id="variantScript"></pre>
+    </dialog>
+    <dialog id="colorPicker" aria-labelledby="pickTitle">
+      <div class="bar">
+        <h2 id="pickTitle"></h2><span class="grow"></span>
+        <button id="pickCancel" autofocus>取消</button>
+      </div>
+      <p id="pickHelp">点击输入图取色，或用方向键逐像素移动。确认后只更新目标 R、G、B。</p>
+      <div id="pickStage"></div>
+      <div class="bar">
+        <button id="pickScale" aria-pressed="false">原始大小</button>
+        <span id="pickChip" aria-hidden="true"></span>
+        <output id="pickReadout" aria-live="polite"></output><span class="grow"></span>
+        <button id="pickApply" class="primary" disabled>使用此颜色</button>
+      </div>
+    </dialog>
+    <dialog id="frequencyPicker" aria-labelledby="freqTitle">
+      <div class="bar">
+        <h2 id="freqTitle"></h2><span class="grow"></span>
+        <button id="freqCancel" autofocus>取消</button>
+      </div>
+      <p id="freqHelp">点击亮峰，或用方向键逐格移动。实线圈标出所选峰，虚线圈标出共轭峰；重合时只显示一个。显示图仅去均值，不加窗、不补边，不会加入配方。</p>
+      <div id="freqStage"></div>
+      <div class="bar">
+        <button id="freqScale" aria-pressed="false">原始大小</button>
+        <output id="freqReadout" aria-live="polite"></output><span class="grow"></span>
+        <button id="freqApply" class="primary" disabled>使用这对频点</button>
+      </div>
+    </dialog>
+    <dialog id="storyboard" aria-labelledby="storyTitle">
+      <div class="bar">
+        <h2 id="storyTitle">流水线 · 步骤总览</h2>
+        <span class="grow"></span><button id="saveStory" disabled>下载总览 PNG</button>
+        <button id="closeStory" autofocus>关闭</button>
+      </div>
+      <p>按原始尺寸执行一次，按顺序展示最长边 256 px 的缩略图。点步骤可查看完整分辨率。</p>
+      <p id="storyStatus" role="status"></p>
+      <div id="storyFrames"></div>
+    </dialog>
+    <dialog id="recipeShelf" aria-labelledby="shelfTitle">
+      <div class="bar"><h2 id="shelfTitle">我的配方</h2><span class="grow"></span><button id="closeShelf" autofocus>关闭</button></div>
+      <p>只在此浏览器保存步骤、参数和标注，不保存图片。换电脑可导出整库备份；导入只添加配方，不会应用。同名或无效时整份不导入。</p>
+      <div class="bar"><label for="shelfName">新名称</label><input id="shelfName" maxlength="48" autocomplete="off" placeholder="例如：图纸边缘"><button id="shelfSave">存入当前配方</button></div>
+      <div class="bar"><label for="shelfList">已存配方</label><select id="shelfList"></select><button id="shelfLoad">应用到当前图</button><button id="shelfRemove">删除所选</button></div>
+      <div class="bar"><button id="shelfExport">导出配方库</button><button id="shelfImport">导入配方库</button><input id="shelfBackupFile" type="file" accept=".json,application/json" hidden></div>
+      <p id="shelfStatus" role="status"></p>
     </dialog>
     <dialog id="manualCopy">
       <div class="bar">

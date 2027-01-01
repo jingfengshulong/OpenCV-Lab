@@ -181,6 +181,10 @@ def phase_color(a, floor, gain):
     num("offset", "灰度偏移", 0, -50, 50, "邻点 ≥ 中心值加偏移时对应位为 1。"),
 )
 def texture_code(a, radius, offset):
+    return lbp_codes(a, radius, offset)
+
+
+def lbp_codes(a, radius, offset):
     g = gray(a).astype(np.int16)
     h, w = g.shape
     ext = cv2.copyMakeBorder(g, radius, radius, radius, radius, cv2.BORDER_REFLECT_101)
@@ -230,7 +234,7 @@ def hull_mask(a, level, area, group):
     "椭圆拟合",
     "fitEllipse",
     "imgproc__shape",
-    "为圆孔及近似椭圆轮廓拟合长短轴，橙色轮廓与青色椭圆便于比较偏离程度。未找到时保留底图。",
+    "为圆孔及近似椭圆轮廓拟合长短轴，橙色轮廓与青色椭圆便于比较偏离程度。报告圆心、长短轴直径和长轴方向；未找到时保留底图。",
     BGR,
     num("level", "前景阈值", 127, 0, 255, "对亮区及内部孔洞边界取点。"),
     num(
@@ -251,9 +255,51 @@ def ellipse_fit(a, level, area, limit):
     curves = cv2.findContours(mask, cv2.RETR_LIST, cv2.CHAIN_APPROX_NONE)[0]
     selected = [c for c in curves if len(c) >= 5 and cv2.contourArea(c) >= area]
     out = bgr(a)
-    for c in sorted(selected, key=cv2.contourArea, reverse=True)[:limit]:
-        e = cv2.fitEllipse(c)
-        if min(e[1]) > 0 and max(e[1]) < 4 * max(mask.shape):
-            cv2.drawContours(out, [c], -1, (0, 132, 241), 1)
-            cv2.ellipse(out, e, (188, 230, 22), 2, cv2.LINE_AA)
-    return out
+    candidates = sorted(selected, key=cv2.contourArea, reverse=True)[:limit]
+    records = []
+    for c in candidates:
+        try:
+            e = cv2.fitEllipse(c)
+        except cv2.error:
+            continue
+        (x, y), (width, height), angle = e
+        if not (
+            np.isfinite([x, y, width, height, angle]).all()
+            and min(width, height) > 0
+            and max(width, height) < 4 * max(mask.shape)
+            and max(abs(x), abs(y))
+            < 32768  # stay within OpenCV fixed-point drawing range
+        ):
+            continue
+        cv2.drawContours(out, [c], -1, (0, 132, 241), 1)
+        cv2.ellipse(out, e, (188, 230, 22), 2, cv2.LINE_AA)
+        major, minor = max(width, height), min(width, height)
+        orientation = (
+            None if major == minor else (angle + (90 if height > width else 0)) % 180
+        )
+        records.append(
+            {
+                "contour_points": len(c),
+                "contour_area_px2": cv2.contourArea(c),
+                "center_xy": [x, y],
+                "major_diameter_px": major,
+                "minor_diameter_px": minor,
+                "major_orientation_deg": orientation,
+                "minor_major_ratio": minor / major,
+                "drawn_size_wh": [width, height],
+                "drawn_angle_deg": angle,
+            }
+        )
+    return out, {
+        "input_wh": [a.shape[1], a.shape[0]],
+        "coordinate_system": "pixel_centers_xy_right_down",
+        "orientation_convention": "clockwise_from_positive_x_mod_180",
+        "contour_count": len(curves),
+        "eligible_count": len(selected),
+        "examined_count": len(candidates),
+        "drawn_count": len(records),
+        "rejected_fit_count": len(candidates) - len(records),
+        "detail_limit": limit,
+        "truncated": len(selected) > limit,
+        "ellipses": records,
+    }

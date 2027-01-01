@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "steps": [
+    {
+      "op": "grayscale",
+      "enabled": true,
+      "params": {}
+    },
+    {
+      "op": "dct_restore",
+      "enabled": true,
+      "params": {
+        "keep_x": 4,
+        "keep_y": 4
+      }
+    },
+    {
+      "op": "zero_crossing",
+      "enabled": true,
+      "params": {
+        "sigma": 1.2,
+        "threshold": 12,
+        "neighbors": "水平/垂直"
+      }
+    }
+  ]
+}

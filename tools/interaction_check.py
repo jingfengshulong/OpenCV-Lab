@@ -32,9 +32,10 @@ def test_interactions(t, folder):
         expect(t.locator("#download")).to_be_enabled(timeout=15000)
         expect(t.locator("#notice")).to_be_hidden()
 
-    def choose(text, add=False):
+    def choose(text, op, add=False):
         t.fill("#search", text)
-        t.locator("#library>div button").nth(int(add)).click()
+        action = "append" if add else "choose"
+        t.locator(f'[data-library-focus="{action}:{op}"]').click()
 
     def get(selector, name):
         with t.expect_download() as d:
@@ -78,9 +79,9 @@ def test_interactions(t, folder):
     ready()
     get("#source", "原图.png")
     orig = cv2.imdecode(np.frombuffer((folder / "原图.png").read_bytes(), np.uint8), -1)
-    choose("resize")
+    choose("resize", "resize")
     t.fill("#field-percent", "61")
-    choose("裁剪 ROI", True)
+    choose("裁剪 ROI", "crop", True)
     ready()
     edit()
     expect(t.locator("#geoSize")).to_contain_text("610 × 488")
@@ -123,7 +124,7 @@ def test_interactions(t, folder):
     )
     t.click("#final")
     t.click("#remove")
-    choose("四点透视")
+    choose("四点透视", "perspective")
     ready()
     edit()
     canvas = t.locator("#geoCanvas")
@@ -141,8 +142,8 @@ def test_interactions(t, folder):
     output()
     compare_cli()
     print("四点点击、拖动与回退、导出重跑通过")
-    for name in ["同图模板匹配", "GrabCut 主体提取"]:
-        choose(name)
+    for name, op in [("同图模板匹配", "template"), ("GrabCut 主体提取", "grabcut")]:
+        choose(name, op)
         edit()
         draw("#geoCanvas", (0.53, 0.05), (0.78, 0.72))
         t.click("#geoApply")
@@ -157,7 +158,7 @@ def test_interactions(t, folder):
     (folder / "原图.png").write_bytes(cv2.imencode(".png", bgra)[1].tobytes())
     patch = small[110:205, 390:474].astype(np.uint16) * 257
     (folder / "模板.png").write_bytes(cv2.imencode(".png", patch)[1].tobytes())
-    choose("外部模板匹配")
+    choose("外部模板匹配", "external_match")
     expect(t.locator("#notice")).to_contain_text("请重新导入外部模板", timeout=15000)
     t.set_input_files("#file", folder / "原图.png")
     expect(t.locator("#inMeta")).to_contain_text("640 × 512")

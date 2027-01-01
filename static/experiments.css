@@ -4,7 +4,9 @@
 }
 #samples,
 #variable,
-#values {
+#variable2,
+#values,
+#values2 {
   font-size: 13px;
 }
 #pin,
@@ -99,13 +101,23 @@
   background: #e6efef;
   margin-bottom: 10px;
 }
-#variable {
+#sweepControls .bar + .bar {
+  margin-top: 6px;
+}
+#variable,
+#variable2,
+#rankOrder,
+#scanMetric {
   width: auto;
 }
-#values {
+#values,
+#values2 {
   flex: 1;
   min-width: min(160px, 100%);
 }
+#scanRanking { margin-top: 8px; }
+#rankChoices { margin-top: 4px; }
+.rankChoice { overflow-wrap: anywhere; }
 #limits {
   display: block;
   margin: 6px 0 0;
@@ -137,6 +149,11 @@
   display: block;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.variant.trial h3,
+.variant.failed h3 {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .variant img {
   width: 100%;
@@ -173,6 +190,10 @@
 #variantSteps strong {
   font-size: 13px;
   color: #116d64;
+}
+.measurement, #variantSteps small {
+  display: block;
+  overflow-wrap: anywhere;
 }
 #variantSteps button {
   margin-top: 9px;
@@ -220,4 +241,28 @@
   .actionBar button {
     flex: 1;
   }
+}
+
+#scanHeat { margin: .5rem 0; overflow-x: auto; }
+#scanHeat summary { cursor: pointer; font-weight: 600; }
+#heatGrid { border-spacing: .25rem; font-size: .85rem; }
+#heatGrid caption { text-align: left; }
+#heatGrid th, #heatGrid td { text-align: center; padding: .1rem .3rem; }
+#heatGrid .heatCell { width: 100%; min-height: 30px; color: #15263c; }
+#heatGrid .heatCell:focus-visible { outline: 2px solid #173b61; }
+
+#stepExport { width: min(540px, 96vw); }
+#stepInfo { margin-top: 12px; }
+#stepCommand:not(:empty) {
+  display: block;
+  padding: 10px;
+  background: #edf8f4;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+@media (max-width: 540px) {
+  #stepExport h2 { width: auto; flex: 1; }
+  #stepExport .grow { display: none; }
+  #stepFiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #stepFiles button:last-child:nth-child(odd) { grid-column: 1 / -1; }
 }

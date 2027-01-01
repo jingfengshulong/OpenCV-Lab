@@ -1,6 +1,7 @@
 """在真实 Chromium 中验证对照、参数扫描、剪贴板、过期响应及应用结果。"""
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -10,7 +11,7 @@ from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
 
-URL = "http://127.0.0.1:8765/"
+URL = os.environ.get("LAB_URL", "http://127.0.0.1:8765").rstrip("/") + "/"
 
 
 def verify(page, folder):
@@ -31,9 +32,10 @@ def verify(page, folder):
         dl.value.save_as(folder / name)
         return (folder / name).read_bytes()
 
-    def choose(query, append=False):
+    def choose(query, op, append=False):
         page.fill("#search", query)
-        page.locator("#library>div button").nth(int(append)).click()
+        action = "append" if append else "choose"
+        page.locator(f'[data-library-focus="{action}:{op}"]').click()
         ready()
 
     def pin(count):
@@ -84,7 +86,7 @@ def verify(page, folder):
     page.click("#exitBoard")
     ready()
     pin(2)
-    choose("GaussianBlur")
+    choose("GaussianBlur", "gaussian")
     page.fill("#field-k", "13")
     ready()
     blur = get("#download", "blur.png")
@@ -105,7 +107,7 @@ def verify(page, folder):
     ready()
     assert get("#download", "blur_again.png") == blur
     print("三组快照、异步补入当前配置、跨算法恢复和快照脚本一致")
-    choose("灰度化", True)
+    choose("灰度化", "grayscale", True)
     page.locator("#steps button").first.click()
     page.click("#intermediate")
     ready()
@@ -154,7 +156,7 @@ def verify(page, folder):
     page.locator(".trial .restore").nth(1).click()
     ready()
     expect(page.locator("#field-sigma")).to_have_value("1.5")
-    choose("Canny")
+    choose("Canny", "canny")
     page.click("#scan")
     page.fill("#values", "25,55,200")
     page.click("#startScan")
@@ -181,6 +183,85 @@ def verify(page, folder):
     page.locator(".trial .restore").last.click()
     ready()
     expect(page.locator("#field-low")).to_have_value("91")
+    baseline = get("#download", "before_grid.png")
+    get("#source", "input.png")
+    page.click("#scan")
+    expect(page.locator("#variable2")).to_have_value("")
+    assert "low" not in page.locator("#variable2 option").evaluate_all(
+        "opts => opts.map(o => o.value)"
+    )
+    page.select_option("#variable2", "high")
+    page.fill("#values", "40, 100, 130")
+    page.fill("#values2", "80, 150, 220")
+    renders = seen.count(URL + "api/render")
+    page.click("#startScan")
+    expect(page.locator("#feedback")).to_contain_text("最多比较 6 组")
+    assert seen.count(URL + "api/render") == renders
+
+    # 编辑第二轴会终止未完成的一轮；其后迟到的真实响应不能添加过期卡。
+    page.fill("#values", "30, 60")
+    page.route("**/api/render", wait_one, times=1)
+    with page.expect_request("**/api/render"):
+        page.click("#startScan")
+    await_response()
+    page.fill("#values2", "90, 160")
+    expect(page.locator("#stopScan")).to_be_disabled()
+    route, response = holds.pop()
+    route.fulfill(response=response)
+    page.wait_for_timeout(150)
+    expect(page.locator("#variants section")).to_have_count(0)
+    assert seen.count(URL + "api/render") == renders + 1
+
+    page.fill("#values", "40, 100")
+    page.fill("#values2", "80, 150, 220")
+    page.click("#startScan")
+    expect(page.locator("#feedback")).to_contain_text("5 / 6 组有效", timeout=20000)
+    titles = [
+        f"低阈值 = {low} · 高阈值 = {high}"
+        for low in (40, 100)
+        for high in (80, 150, 220)
+    ]
+    assert page.locator("#variants h3").all_text_contents() == titles
+    expect(page.locator("#scanMetric")).to_be_disabled()
+    expect(page.locator(".trial .measurement").first).to_have_text("无数值报告")
+    grid = json.loads(get("#saveTable", "no-metric-grid.json"))
+    assert grid["axes"] == ["low", "high"] and grid["metric"] is None
+    assert [row["parameters"] for row in grid["results"]] == [
+        {"low": low, "high": high} for low in (40, 100) for high in (80, 150, 220)
+    ]
+    for i, row in enumerate(grid["results"]):
+        assert row["measurement"] == ("error" if i == 3 else "no-metric")
+        assert row["value"] is None and row["measurements"] == []
+        if i == 3:
+            assert row["status"] == "error" and "高阈值须大于低阈值" in row["error"]
+        else:
+            assert row["status"] == "ok" and row["ms"] >= 0
+    expect(page.locator(".failed h3")).to_have_text(titles[3])
+    expect(page.locator(".failed")).to_contain_text("高阈值须大于低阈值")
+    expect(page.locator(".failed .restore")).to_have_count(0)
+    page.locator(".trial .readCode").last.click()
+    script = page.locator("#variantScript").text_content()
+    expected = cli(script)
+    page.click("#exitInfo")
+    page.locator(".trial .restore").last.click()
+    ready()
+    assert expected == get("#download", "grid.png") != baseline
+    expect(page.locator("#field-low")).to_have_value("100")
+    expect(page.locator("#field-high")).to_have_value("220")
+    assert cli(copy("#copyPipeline")) == expected
+    page.click("#undo")
+    ready()
+    expect(page.locator("#field-low")).to_have_value("91")
+    expect(page.locator("#field-high")).to_have_value("145")
+    assert get("#download", "undo_grid.png") == baseline
+    choose("fastNlMeansDenoising", "nlmeans")
+    page.click("#scan")
+    expect(page.locator("#variable2")).to_be_disabled()
+    expect(page.locator("#limits")).to_contain_text("仅支持单参数")
+    page.click("#exitBoard")
+    print(
+        "双轴上限/取消、6 组真实响应、无效组合隔离、整组应用/一次撤销与 PNG/脚本逐字节一致"
+    )
     for source, recipe, title in [
         ("paper", "shade", "阴影票据"),
         ("card", "chart", "斜拍色卡"),
@@ -208,7 +289,9 @@ def verify(page, folder):
 
 if __name__ == "__main__":
     with sync_playwright() as pw, tempfile.TemporaryDirectory() as tmp:
-        browser = pw.chromium.launch(executable_path=shutil.which("chromium"))
+        browser = pw.chromium.launch(
+            executable_path=os.getenv("CHROMIUM_PATH") or shutil.which("chromium")
+        )
         context = browser.new_context(
             viewport={"width": 1440, "height": 880},
             permissions=["clipboard-read", "clipboard-write"],

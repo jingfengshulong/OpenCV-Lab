@@ -221,3 +221,102 @@ def test_pair_batch(tmp_path):
     assert (tmp_path / "结果/图.png.png").read_bytes() == base64.b64decode(
         expected["image"]["url"].split(",")[1]
     )
+
+
+@pytest.mark.parametrize(
+    ("space", "mae", "mse"),
+    [
+        # BGR differences [0, 0, 200], [100, 0, 0] -> six equal-weight samples.
+        ("BGR", 50.0, 50000 / 6),
+        # OpenCV 8-bit grey rounds the corresponding differences to 60 and 11.
+        ("灰度", 35.5, 3721 / 2),
+    ],
+)
+def test_pair_diff_errors(space, mae, mse):
+    left = np.uint8([[[0, 0, 200], [0, 0, 0]]])
+    right = np.uint8([[[0, 0, 0], [100, 0, 0]]])
+    for gain in (1, 10):
+        out, details, _ = pipeline(
+            left, [step("pair_diff", space=space, gain=gain)], template_image=right
+        )
+        d = details[0]["report"]
+        expected = (
+            np.array([[[0, 0, 200], [100, 0, 0]]])
+            if space == "BGR"
+            else np.array([[60, 11]])
+        )
+        np.testing.assert_array_equal(out, np.minimum(expected * gain, 255))
+        assert (d["mae"], d["mse"], d["rmse"], d["psnr_db"]) == pytest.approx(
+            (mae, mse, np.sqrt(mse), 10 * np.log10(255**2 / mse))
+        )
+        assert (d["mae_gray"], d["max_gray"]) == (35.5, 60)
+
+
+@pytest.mark.parametrize("space", ["灰度", "BGR"])
+def test_perfect_pair_diff(space):
+    src = np.uint8([[1, 29, 255]])
+    color = cv2.cvtColor(src, cv2.COLOR_GRAY2BGR)
+    out, details, _ = pipeline(
+        src, [step("pair_diff", space=space)], template_image=color
+    )
+    d = details[0]["report"]
+    assert not np.any(out) and d["mae"] == d["mse"] == d["rmse"] == 0
+    assert d["psnr_db"] is None
+    json.dumps(d, allow_nan=False)
+
+
+@pytest.mark.parametrize("model", ["单应", "仿射"])
+@pytest.mark.parametrize("identical", [False, True])
+def test_registration_fractional_overlap(monkeypatch, model, identical):
+    """Half-pixel translation: only three complete interpolation footprints per row."""
+    import pair_ops
+
+    matrix = np.array([[1.0, 0.0, 0.5], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]])
+    old = dict(candidates=7, rmse_px=0.25, matrix=matrix.tolist())
+    monkeypatch.setattr(pair_ops, "correspond", lambda *args: (matrix, old.copy()))
+    source = np.array([[0, 20, 40, 60], [20, 40, 60, 80]], dtype=np.uint8)
+    reference = np.array([[255, 10, 30, 50, 255], [255, 30, 50, 70, 255]], np.uint8)
+    if not identical:
+        reference[0, 1:4] = [255, 10, 130]
+    mask = np.tile(np.array([0, 255, 255, 255, 0], np.uint8), (2, 1))
+    aligned = np.array([[0, 10, 30, 50, 0], [0, 30, 50, 70, 0]], np.uint8)
+    diff = np.zeros_like(aligned)
+    if not identical:
+        diff[0, 1:4] = [245, 20, 80]
+    blend = np.rint((aligned.astype(float) + reference) / 2).astype(np.uint8)
+    blend[mask == 0] = 0
+    mse = 0 if identical else (245**2 + 20**2 + 80**2) / 6
+    for view, expected in [
+        ("配准图", aligned),
+        ("有效掩码", mask),
+        ("重叠差异", diff),
+        ("重叠叠加", np.repeat(blend[:, :, None], 3, axis=2)),
+    ]:
+        out, d = pair_ops.register_pair(
+            source, "SIFT", 30, "比值", 0.75, model, 3, view, template_image=reference
+        )
+        assert png(out) == png(expected)
+        assert {k: d[k] for k in old} == old
+        assert d["coverage"] == 6 / 10 and d["valid_pixels"] == 6
+        assert d["mae_gray"] == (0 if identical else 345 / 6)
+        assert d["mse_gray"] == pytest.approx(mse)
+        assert d["rmse_gray"] == pytest.approx(np.sqrt(mse))
+        if identical:
+            assert d["psnr_gray_db"] is None
+        else:
+            assert d["psnr_gray_db"] == pytest.approx(10 * np.log10(255**2 / mse))
+        json.dumps(d, allow_nan=False)
+
+    matrix[0, 2] = 20
+    with pytest.raises(ValueError, match="没有有效重叠区域"):
+        pair_ops.register_pair(
+            source,
+            "SIFT",
+            30,
+            "比值",
+            0.75,
+            model,
+            3,
+            "配准图",
+            template_image=reference,
+        )

@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "steps": [
+    {
+      "op": "binary",
+      "enabled": true,
+      "params": {
+        "level": 157,
+        "invert": "亮"
+      }
+    },
+    {
+      "op": "morphology",
+      "enabled": true,
+      "params": {
+        "mode": "闭运算",
+        "shape": "椭圆",
+        "k": 5,
+        "n": 1
+      }
+    },
+    {
+      "op": "mask_metrics",
+      "enabled": true,
+      "params": {
+        "level": 127,
+        "side": "亮前景",
+        "ref_level": 127,
+        "ref_side": "亮前景"
+      }
+    }
+  ]
+}

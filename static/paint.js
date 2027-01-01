@@ -249,10 +249,7 @@
     const rev = revision;
     $("drawMarks").disabled = true;
     try {
-      const src =
-        selected === 0
-          ? original
-          : (await requestStep(steps.slice(0, selected))).image;
+      const src = await stepInput();
       const img = new Image();
       img.src = src.url;
       await img.decode();

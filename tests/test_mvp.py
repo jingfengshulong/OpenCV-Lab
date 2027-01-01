@@ -1,7 +1,7 @@
 import numpy as np
 from fastapi.testclient import TestClient
 
-from app import app, sample
+from app import app, sample, samples
 from engine import export, run
 from operators import OPS, PAIR_KEYS
 from runtime import png
@@ -22,8 +22,9 @@ def test_ops():
             "external"
         ]:
             patch = sample.copy()
-        a = run(sample, key, defaults(key), patch)
-        assert np.array_equal(ns["process"](sample, patch), a), key
+        source = samples["lens_grid"] if key == "calibrated_lens" else sample
+        a = run(source, key, defaults(key), patch)
+        assert np.array_equal(ns["process"](source, patch), a), key
 
 
 def test_api():

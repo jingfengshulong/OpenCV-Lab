@@ -1,0 +1,938 @@
+{
+  "original_commit": "93f133ef92cfa49ce62cd5c81e15384f25d7331e",
+  "cases": [
+    {
+      "name": "atlas-after",
+      "sample": "oblique",
+      "reference": "atlas",
+      "recipe": {
+        "version": 1,
+        "steps": [
+          {
+            "op": "register_pair",
+            "enabled": true,
+            "params": {
+              "method": "SIFT",
+              "count": 850,
+              "check": "比值 + 互检",
+              "ratio": 0.75,
+              "model": "单应",
+              "tolerance": 3,
+              "view": "重叠差异"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "atlas-align",
+      "sample": "oblique",
+      "reference": "atlas",
+      "recipe": {
+        "version": 1,
+        "steps": [
+          {
+            "op": "register_pair",
+            "enabled": true,
+            "params": {
+              "method": "SIFT",
+              "count": 850,
+              "check": "比值 + 互检",
+              "ratio": 0.75,
+              "model": "单应",
+              "tolerance": 3,
+              "view": "重叠叠加"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "atlas-before",
+      "sample": "oblique",
+      "reference": "atlas",
+      "recipe": {
+        "version": 1,
+        "steps": [
+          {
+            "op": "pair_diff",
+            "enabled": true,
+            "params": {
+              "space": "灰度",
+              "gain": 1
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "atlas-lines",
+      "sample": "oblique",
+      "reference": "atlas",
+      "recipe": {
+        "version": 1,
+        "steps": [
+          {
+            "op": "match_lines",
+            "enabled": true,
+            "params": {
+              "method": "SIFT",
+              "count": 850,
+              "check": "比值 + 互检",
+              "ratio": 0.75,
+              "model": "单应",
+              "tolerance": 3,
+              "limit": 65
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "chart",
+      "sample": "card",
+      "reference": null,
+      "recipe": {
+        "version": 1,
+        "steps": [
+          {
+            "op": "perspective",
+            "enabled": true,
+            "params": {
+              "x1": 18.0225,
+              "y1": 7.9777,
+              "x2": 87.985,
+              "y2": 15.9555,
+              "x3": 95.995,
+              "y3": 89.9814,
+              "x4": 5.0063,
+              "y4": 94.9907
+            }
+          },
+          {
+            "op": "crop",
+            "enabled": true,
+            "params": {
+              "x": 4,
+              "y": 19,
+              "width": 92,
+              "height": 76
+            }
+          },
+          {
+            "op": "chromaticity",
+            "enabled": true,
+            "params": {
+              "floor": 30
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "damage-fix",
+      "sample": "damage",
+      "reference": null,
+      "recipe": {
+        "version": 1,
+        "steps": [
+          {
+            "op": "retouch",
+            "enabled": true,
+            "params": {
+              "marks": [
+                [
+                  1,
+                  5,
+                  [
+                    [
+                      3962,
+                      3391
+                    ],
+                    [
+                      4772,
+                      5453
+                    ],
+                    [
+                      4683,
+                      5761
+                    ],
+                    [
+                      5508,
+                      7206
+                    ]
+                  ]
+                ]
+              ],
+              "algorithm": "Telea",
+              "radius": 3
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "flange-edges",
+      "sample": "flange",
+      "reference": null,
+      "recipe": {
+        "version": 1,
+        "steps": [
+          {
+            "op": "grayscale",
+            "enabled": true,
+            "params": {}
+          },
+          {
+            "op": "gaussian",
+            "enabled": true,
+            "params": {
+              "k": 5,
+              "sigma": 1.5
+            }
+          },
+          {
+            "op": "canny",
+            "enabled": true,
+            "params": {
+              "low": 55,
+              "high": 145,
+              "norm": "L2"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "flange-water",
+      "sample": "flange",
+      "reference": null,
+      "recipe": {
+        "version": 1,
+        "steps": [
+          {
+            "op": "seed_water",
+            "enabled": true,
+            "params": {
+              "marks": [
+                [
+                  1,
+                  5,
+                  [
+                    [
+                      2239,
+                      3106
+                    ],
+                    [
+                      3866,
+                      3206
+                    ],
+                    [
+                      5688,
+                      2465
+                    ],
+                    [
+                      6370,
+                      6794
+                    ],
+                    [
+                      5090,
+                      8236
+                    ],
+                    [
+                      2573,
+                      8076
+                    ]
+                  ]
+                ],
+                [
+                  0,
+                  5,
+                  [
+                    [
+                      709,
+                      5170
+                    ]
+                  ]
+                ],
+                [
+                  0,
+                  5,
+                  [
+                    [
+                      4520,
+                      5471
+                    ]
+                  ]
+                ],
+                [
+                  0,
+                  5,
+                  [
+                    [
+                      7344,
+                      3527
+                    ]
+                  ]
+                ],
+                [
+                  0,
+                  5,
+                  [
+                    [
+                      7051,
+                      6733
+                    ]
+                  ]
+                ],
+                [
+                  0,
+                  5,
+                  [
+                    [
+                      2211,
+                      4529
+                    ]
+                  ]
+                ],
+                [
+                  0,
+                  5,
+                  [
+                    [
+                      3060,
+                      7455
+                    ]
+                  ]
+                ],
+                [
+                  0,
+                  5,
+                  [
+                    [
+                      5090,
+                      2585
+                    ]
+                  ]
+                ]
+              ],
+              "edge": 0,
+              "invert": "正常",
+              "output": "叠加检查"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "outline",
+      "sample": "sample",
+      "reference": null,
+      "recipe": {
+        "version": 1,
+        "steps": [
+          {
+            "op": "resize",
+            "enabled": true,
+            "params": {
+              "percent": 60,
+              "interp": "区域"
+            }
+          },
+          {
+            "op": "grabcut",
+            "enabled": true,
+            "params": {
+              "x": 60,
+              "y": 7,
+              "width": 17,
+              "height": 60,
+              "iterations": 2,
+              "output": "前景掩模"
+            }
+          },
+          {
+            "op": "morphology",
+            "enabled": true,
+            "params": {
+              "mode": "闭运算",
+              "shape": "椭圆",
+              "k": 5,
+              "n": 1
+            }
+          },
+          {
+            "op": "region_filter",
+            "enabled": true,
+            "params": {
+              "level": 127,
+              "area": 400,
+              "max_area": 100,
+              "min_ratio": 0.0,
+              "max_ratio": 0.0,
+              "edge": "保留",
+              "mode": "最大一个"
+            }
+          },
+          {
+            "op": "polygons",
+            "enabled": true,
+            "params": {
+              "level": 127,
+              "area": 400,
+              "epsilon": 0.6,
+              "sides": 0
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "parts",
+      "sample": "shapes",
+      "reference": null,
+      "recipe": {
+        "version": 1,
+        "steps": [
+          {
+            "op": "grayscale",
+            "enabled": true,
+            "params": {}
+          },
+          {
+            "op": "binary",
+            "enabled": true,
+            "params": {
+              "level": 95,
+              "invert": "亮"
+            }
+          },
+          {
+            "op": "fill_holes",
+            "enabled": true,
+            "params": {
+              "level": 127,
+              "connect": "4",
+              "output": "填充结果"
+            }
+          },
+          {
+            "op": "measure",
+            "enabled": true,
+            "params": {
+              "level": 127,
+              "area": 750,
+              "count": 5,
+              "shape": "最小包围圆"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "rectify",
+      "sample": "sample",
+      "reference": null,
+      "recipe": {
+        "version": 1,
+        "steps": [
+          {
+            "op": "perspective",
+            "enabled": true,
+            "params": {
+              "x1": 59,
+              "y1": 8,
+              "x2": 78,
+              "y2": 8,
+              "x3": 84,
+              "y3": 69,
+              "x4": 55,
+              "y4": 69
+            }
+          },
+          {
+            "op": "resize",
+            "enabled": true,
+            "params": {
+              "percent": 65,
+              "interp": "区域"
+            }
+          },
+          {
+            "op": "clahe",
+            "enabled": true,
+            "params": {
+              "clip": 2.0,
+              "tiles": 8
+            }
+          },
+          {
+            "op": "orb",
+            "enabled": true,
+            "params": {
+              "count": 120,
+              "threshold": 18,
+              "levels": 6
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "red",
+      "sample": "sample",
+      "reference": null,
+      "recipe": {
+        "version": 1,
+        "steps": [
+          {
+            "op": "hsv_mask",
+            "enabled": true,
+            "params": {
+              "h1": 170,
+              "h2": 10,
+              "s": 100,
+              "v": 65
+            }
+          },
+          {
+            "op": "morphology",
+            "enabled": true,
+            "params": {
+              "mode": "开运算",
+              "shape": "椭圆",
+              "k": 5,
+              "n": 1
+            }
+          },
+          {
+            "op": "components",
+            "enabled": true,
+            "params": {
+              "level": 127,
+              "area": 100,
+              "connect": "8"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "rings",
+      "sample": "shapes",
+      "reference": null,
+      "recipe": {
+        "version": 1,
+        "steps": [
+          {
+            "op": "crop",
+            "enabled": true,
+            "params": {
+              "x": 4,
+              "y": 5,
+              "width": 29,
+              "height": 44
+            }
+          },
+          {
+            "op": "grayscale",
+            "enabled": true,
+            "params": {}
+          },
+          {
+            "op": "binary",
+            "enabled": true,
+            "params": {
+              "level": 95,
+              "invert": "亮"
+            }
+          },
+          {
+            "op": "skeleton",
+            "enabled": true,
+            "params": {
+              "level": 127,
+              "shape": "十字",
+              "limit": 128
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "shade",
+      "sample": "paper",
+      "reference": null,
+      "recipe": {
+        "version": 1,
+        "steps": [
+          {
+            "op": "median",
+            "enabled": true,
+            "params": {
+              "k": 3
+            }
+          },
+          {
+            "op": "flat_field",
+            "enabled": true,
+            "params": {
+              "k": 55,
+              "target": 205
+            }
+          },
+          {
+            "op": "sauvola",
+            "enabled": true,
+            "params": {
+              "k": 31,
+              "weight": 0.12
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "shape",
+      "sample": "sample",
+      "reference": null,
+      "recipe": {
+        "version": 1,
+        "steps": [
+          {
+            "op": "crop",
+            "enabled": true,
+            "params": {
+              "x": 55,
+              "y": 5,
+              "width": 30,
+              "height": 68
+            }
+          },
+          {
+            "op": "grayscale",
+            "enabled": true,
+            "params": {}
+          },
+          {
+            "op": "gaussian",
+            "enabled": true,
+            "params": {
+              "k": 5,
+              "sigma": 1
+            }
+          },
+          {
+            "op": "canny",
+            "enabled": true,
+            "params": {
+              "low": 30,
+              "high": 100,
+              "norm": "L2"
+            }
+          },
+          {
+            "op": "morphology",
+            "enabled": true,
+            "params": {
+              "mode": "闭运算",
+              "shape": "椭圆",
+              "k": 3,
+              "n": 1
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "shell-cut",
+      "sample": "shell",
+      "reference": null,
+      "recipe": {
+        "version": 1,
+        "steps": [
+          {
+            "op": "seed_cut",
+            "enabled": true,
+            "params": {
+              "marks": [
+                [
+                  3,
+                  0,
+                  [
+                    [
+                      3108,
+                      655
+                    ],
+                    [
+                      6966,
+                      655
+                    ],
+                    [
+                      6966,
+                      9326
+                    ],
+                    [
+                      3108,
+                      9326
+                    ]
+                  ]
+                ],
+                [
+                  1,
+                  7,
+                  [
+                    [
+                      3785,
+                      3256
+                    ],
+                    [
+                      3888,
+                      7534
+                    ],
+                    [
+                      5243,
+                      8613
+                    ],
+                    [
+                      6495,
+                      8247
+                    ]
+                  ]
+                ],
+                [
+                  1,
+                  9,
+                  [
+                    [
+                      5641,
+                      1503
+                    ],
+                    [
+                      6259,
+                      4393
+                    ]
+                  ]
+                ],
+                [
+                  0,
+                  6,
+                  [
+                    [
+                      1649,
+                      1002
+                    ],
+                    [
+                      1811,
+                      7649
+                    ]
+                  ]
+                ],
+                [
+                  0,
+                  9,
+                  [
+                    [
+                      3697,
+                      1850
+                    ],
+                    [
+                      4462,
+                      2139
+                    ]
+                  ]
+                ],
+                [
+                  0,
+                  8,
+                  [
+                    [
+                      5935,
+                      7322
+                    ]
+                  ]
+                ],
+                [
+                  0,
+                  10,
+                  [
+                    [
+                      6421,
+                      7245
+                    ],
+                    [
+                      8351,
+                      6146
+                    ]
+                  ]
+                ],
+                [
+                  2,
+                  5,
+                  [
+                    [
+                      7025,
+                      3507
+                    ],
+                    [
+                      7040,
+                      4952
+                    ]
+                  ]
+                ],
+                [
+                  0,
+                  0,
+                  [
+                    [
+                      6900,
+                      0
+                    ],
+                    [
+                      10000,
+                      0
+                    ],
+                    [
+                      10000,
+                      10000
+                    ],
+                    [
+                      6900,
+                      10000
+                    ]
+                  ]
+                ]
+              ],
+              "iterations": 2,
+              "edge": 0,
+              "invert": "正常",
+              "output": "紧裁透明"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "shell-key",
+      "sample": "shell",
+      "reference": null,
+      "recipe": {
+        "version": 1,
+        "steps": [
+          {
+            "op": "lab_key",
+            "enabled": true,
+            "params": {
+              "red": 32,
+              "green": 137,
+              "blue": 146,
+              "delta": 38
+            }
+          },
+          {
+            "op": "hull_mask",
+            "enabled": true,
+            "params": {
+              "level": 127,
+              "area": 2500,
+              "group": "联合"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "stripe",
+      "sample": "fabrics",
+      "reference": null,
+      "recipe": {
+        "version": 1,
+        "steps": [
+          {
+            "op": "grayscale",
+            "enabled": true,
+            "params": {}
+          },
+          {
+            "op": "gabor",
+            "enabled": true,
+            "params": {
+              "angle": 0,
+              "period": 10,
+              "sigma": 5
+            }
+          },
+          {
+            "op": "binary",
+            "enabled": true,
+            "params": {
+              "level": 130,
+              "invert": "亮"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "subject",
+      "sample": "sample",
+      "reference": null,
+      "recipe": {
+        "version": 1,
+        "steps": [
+          {
+            "op": "resize",
+            "enabled": true,
+            "params": {
+              "percent": 60,
+              "interp": "区域"
+            }
+          },
+          {
+            "op": "grabcut",
+            "enabled": true,
+            "params": {
+              "x": 60,
+              "y": 7,
+              "width": 17,
+              "height": 60,
+              "iterations": 2,
+              "output": "白底主体"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "sun",
+      "sample": "sample",
+      "reference": null,
+      "recipe": {
+        "version": 1,
+        "steps": [
+          {
+            "op": "crop",
+            "enabled": true,
+            "params": {
+              "x": 11,
+              "y": 10,
+              "width": 46,
+              "height": 53
+            }
+          },
+          {
+            "op": "circles",
+            "enabled": true,
+            "params": {
+              "min_r": 140,
+              "max_r": 182,
+              "spacing": 90,
+              "edge": 55,
+              "votes": 65
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

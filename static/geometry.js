@@ -35,19 +35,7 @@ async function editSelection() {
   const rev = revision;
   $("editGeo").disabled = true;
   try {
-    const input =
-      selected === 0
-        ? original
-        : (
-            await request(
-              "render",
-              JSON.stringify({
-                token,
-                template: templateAsset?.token,
-                recipe: { version: 1, steps: steps.slice(0, selected) },
-              }),
-            )
-          ).image;
+    const input = await stepInput();
     if (rev !== revision) return;
     const image = new Image();
     image.src = input.url;
@@ -228,14 +216,24 @@ function paintGeo() {
   )
     problem = "框内、框外均需至少 5 个像素。";
   $("geoError").textContent = problem;
-  $("geoOutput").textContent = e.quad
-    ? "目标为同尺寸画布四角，左上 (0, 0)，右下 (" +
-      (e.w - 1) +
-      ", " +
-      (e.h - 1) +
-      ")。下一点为 " +
-      pointNames[e.next]
-    : "选区 " + (r - l) + " × " + (b - t) + " px";
+  if (e.quad) {
+    let w = e.w, h = e.h;
+    if (params.canvas === "指定尺寸") {
+      w = params.out_w;
+      h = params.out_h;
+    } else if (params.canvas === "按边长估计") {
+      const edges = pts.map(([x, y], i) => {
+        const [u, v] = pts[(i + 1) % 4];
+        return Math.hypot(u - x, v - y);
+      });
+      w = Math.max(2, 1 + Math.round(Math.max(edges[0], edges[2])));
+      h = Math.max(2, 1 + Math.round(Math.max(edges[1], edges[3])));
+    }
+    $("geoOutput").textContent = (params.canvas === "按边长估计" ? "估计画布约 " : "目标画布 ") +
+      w + " × " + h + " px · 下一点为 " + pointNames[e.next];
+  } else {
+    $("geoOutput").textContent = "选区 " + (r - l) + " × " + (b - t) + " px";
+  }
   $("geoUndo").disabled = !e.history.length;
   $("geoApply").disabled = !!problem;
 }

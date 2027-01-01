@@ -19,6 +19,38 @@ def same_grid(a, ref):
     return ref
 
 
+def overlap_gray_metrics(diff, valid):
+    """Only measure 8-bit grayscale error on fully supported reference pixels."""
+    overlap = diff[valid]
+    mse = cv2.norm(overlap, cv2.NORM_L2SQR) / overlap.size if overlap.size else None
+    rmse = float(np.sqrt(mse)) if mse is not None else None
+    return dict(
+        coverage=float(valid.mean()),
+        valid_pixels=int(overlap.size),
+        mae_gray=float(overlap.mean()) if overlap.size else None,
+        mse_gray=mse,
+        rmse_gray=rmse,
+        psnr_gray_db=float(20 * np.log10(255.0 / rmse)) if rmse else None,
+    )
+
+
+def affine_with_overlap(a, ref, matrix, flags):
+    def warp(img):
+        return cv2.warpAffine(
+            img,
+            matrix,
+            ref.shape[1::-1],
+            flags=flags,
+            borderMode=cv2.BORDER_CONSTANT,
+            borderValue=0,
+        )
+
+    aligned = warp(a)
+    valid = warp(np.ones(a.shape[:2], np.float32)) >= 1.0
+    diff = cv2.absdiff(gray(aligned), gray(ref))
+    return aligned, overlap_gray_metrics(diff, valid)
+
+
 def feature_input(a):
     h, w = a.shape[:2]
     if min(w, h) < 48 or w * h > 1_000_000:
@@ -27,9 +59,8 @@ def feature_input(a):
 
 
 def keypoint_map(a, detector, count):
-    points = sorted(detector.detect(feature_input(a), None), key=lambda p: -p.response)[
-        :count
-    ]
+    detected = detector.detect(feature_input(a), None)
+    points = sorted(detected, key=lambda p: -p.response)[:count]
     if not points:
         raise ValueError("没有检测到关键点，请降低检测阈值或换用纹理更丰富的图")
     view = cv2.drawKeypoints(
@@ -41,6 +72,7 @@ def keypoint_map(a, detector, count):
     )
     return view, dict(
         size=[a.shape[1], a.shape[0]],
+        detected_count=len(detected),
         count=len(points),
         fields=["x", "y", "size_px", "angle_deg", "response", "octave_raw"],
         points=[[*p.pt, p.size, p.angle, p.response, p.octave] for p in points],
@@ -73,19 +105,25 @@ def correspond(a, ref, method, count, check, ratio, model, tolerance):
     norm = cv2.NORM_L2 if method == "SIFT" else cv2.NORM_HAMMING
     bf = cv2.BFMatcher(norm, crossCheck=False)
     pairs = bf.knnMatch(x, y, k=2)
-    reverse = (
-        {m.queryIdx: m.trainIdx for m in bf.match(y, x)} if check != "比值" else {}
-    )
+    use_ratio, use_mutual = check != "互检", check != "比值"
+    reverse = {m.queryIdx: m.trainIdx for m in bf.match(y, x)} if use_mutual else {}
     matches = []
+    knn_pairs = zero_second = ratio_pass = mutual_pass = 0
     for pair in pairs:
         if len(pair) != 2:
             continue
         m, n = pair
-        if check != "互检" and not m.distance < ratio * n.distance:
-            continue
-        if check != "比值" and reverse.get(m.trainIdx) != m.queryIdx:
-            continue
-        matches.append(m)
+        knn_pairs += 1
+        zero_second += n.distance == 0
+        # 两道筛选各以全部双近邻为分母；未启用项不计算。
+        ratio_ok = not use_ratio or m.distance < ratio * n.distance
+        mutual_ok = not use_mutual or reverse.get(m.trainIdx) == m.queryIdx
+        if use_ratio and ratio_ok:
+            ratio_pass += 1
+        if use_mutual and mutual_ok:
+            mutual_pass += 1
+        if ratio_ok and mutual_ok:
+            matches.append(m)
     matches.sort(key=lambda m: (m.distance, m.queryIdx, m.trainIdx))
     if not matches:
         raise ValueError("筛选后无匹配，请核对两图是否有共同纹理")
@@ -98,6 +136,13 @@ def correspond(a, ref, method, count, check, ratio, model, tolerance):
         source_size=list(left.shape[::-1]),
         reference_size=list(right.shape[::-1]),
         keypoints=[len(p), len(q)],
+        knn_pairs=knn_pairs,
+        zero_second_distance=zero_second,
+        ratio_pass=ratio_pass if use_ratio else None,
+        ratio_reject=knn_pairs - ratio_pass if use_ratio else None,
+        mutual_pass=mutual_pass if use_mutual else None,
+        mutual_reject=knn_pairs - mutual_pass if use_mutual else None,
+        both_pass=len(matches) if use_ratio and use_mutual else None,
         candidates=len(matches),
         fields=["x", "y", "ref_x", "ref_y", "distance", "inlier", "error_px"],
     )

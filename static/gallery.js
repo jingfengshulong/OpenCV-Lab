@@ -28,7 +28,7 @@ window.gallerySetup = (data) => {
     const params = paramsFor(entry);
     return (
       Object.entries(params)
-        .map(([k, v]) => k + "=" + (k === "marks" ? v.length + " 笔" : v))
+        .map(([k, v]) => k + "=" + (k === "marks" ? v.length + " 笔" : k === "calibration" ? v.input_wh.join("×") + " 合成示例" : v))
         .join(" · ") || "无参数"
     );
   };
@@ -89,6 +89,7 @@ window.gallerySetup = (data) => {
     title.append(
       node("strong", o.title),
       node("span", Object.values(entry.changes).join(" ") || "默认"),
+      favoriteButton(o),
     );
     const meta = node("small", o.cat + " · " + o.source + " → " + o.out);
     const tags = [
@@ -111,7 +112,7 @@ window.gallerySetup = (data) => {
     for (const p of o.params) {
       const limits = p.options
         ? p.options.join(" / ")
-        : p.kind
+        : p.kind === "calibration" ? "原尺寸 K/D" : p.kind
           ? "按比例保存坐标"
           : p.min + "–" + p.max + "，步长 " + p.step;
       details.append(
@@ -128,11 +129,7 @@ window.gallerySetup = (data) => {
     link.rel = "noopener noreferrer";
     link.title = "新标签页使用推荐样图和卡片参数，按原尺寸计算";
     const active = steps.filter((s) => s.enabled).at(-1);
-    const terminal =
-      active &&
-      (byId.get(active.op).terminal ||
-        (["透明抠图", "紧裁透明", "叠加检查"].includes(active.params.output) &&
-          byId.get(active.op).paint));
+    const terminal = active && terminalOutput(byId.get(active.op), active.params);
     const add = action(
       steps.length >= 16
         ? "已满 16 步"
@@ -186,13 +183,13 @@ window.gallerySetup = (data) => {
             after.alt = "真实算子输出";
             before.className = "galleryInput";
             after.className = "galleryOutput";
+            const trialSize = config.cards[id].op === "calibrated_lens"
+              ? result.original.join("×") : result.input.width + "×" + result.input.height;
             const info = node(
               "span",
               result.source +
                 " · " +
-                result.input.width +
-                "×" +
-                result.input.height +
+                trialSize +
                 " → " +
                 result.output.join("×") +
                 " " +
@@ -235,29 +232,20 @@ window.gallerySetup = (data) => {
     const id = ++generation;
     clearTimeout(delay);
     queued = null;
-    const q = $("galleryQuery").value.trim().toLowerCase(),
+    const matches = labOperatorSearch.compile($("galleryQuery").value),
       category = $("galleryCategory").value,
       source = $("gallerySource").value;
     const ids = cardIds().filter((key) => {
       const entry = config.cards[key],
         o = byId.get(entry.op);
       return (
+        (!$("galleryFavoritesOnly").checked || favoriteOps.has(entry.op)) &&
         (!category || category === o.cat) &&
-        [
-          o.title,
-          o.cat,
-          o.fn,
-          o.id,
-          o.desc,
-          formatParams(entry),
-          ...o.params.map((p) => p.label),
-        ]
-          .join(" ")
-          .toLowerCase()
-          .includes(q)
+        matches(o, formatParams(entry))
       );
     });
     const pages = Math.max(1, Math.ceil(ids.length / size));
+    page = Math.min(page, pages - 1);
     $("galleryCount").textContent =
       ids.length + (group ? " 张对照" : " 个算子");
     $("galleryPage").textContent = page + 1 + " / " + pages;
@@ -275,7 +263,9 @@ window.gallerySetup = (data) => {
     const tiles = ids.slice(page * size, (page + 1) * size).map(tile);
     $("galleryStatus").textContent = tiles.length
       ? "本页等待计算"
-      : "没有匹配项，请换关键词或分类。";
+      : $("galleryFavoritesOnly").checked
+        ? (favoriteOps.size ? "当前筛选下没有收藏的算子。" : "还没有收藏。取消“只看收藏”，点击卡片上的 ☆。")
+        : "没有匹配项，请换关键词或分类。";
     if (!tiles.length) return;
     delay = setTimeout(() => {
       if (id !== generation || !dialog.open) return;
@@ -302,12 +292,26 @@ window.gallerySetup = (data) => {
     b.dataset.group = key;
     $("galleryGroups").append(b);
   }
+  window.galleryFavoritesChanged = (star) => {
+    if (!dialog.open) return;
+    if (!$("galleryFavoritesOnly").checked) {
+      grid.querySelectorAll(".op-favorite").forEach(paintFavorite);
+      return;
+    }
+    const index = [...grid.querySelectorAll(".op-favorite")].indexOf(star);
+    refresh(false);
+    if (index >= 0) {
+      const stars = grid.querySelectorAll(".op-favorite");
+      (stars[Math.min(index, stars.length - 1)] || $("galleryFavoritesOnly")).focus();
+    }
+  };
   $("galleryOpen").disabled = false;
   $("galleryOpen").onclick = () => {
     group = "";
     $("galleryQuery").value = $("search").value;
     $("galleryCategory").value = $("filter").value;
     $("gallerySource").value = "recommended";
+    $("galleryFavoritesOnly").checked = $("favoritesOnly").checked;
     grid.classList.remove("showBefore");
     $("galleryBefore").textContent = "对照原图";
     $("galleryBefore").setAttribute("aria-pressed", "false");
@@ -321,7 +325,8 @@ window.gallerySetup = (data) => {
     clearTimeout(delay);
     grid.replaceChildren();
   };
-  $("galleryQuery").oninput =
+  $("galleryFavoritesOnly").onchange =
+    $("galleryQuery").oninput =
     $("gallerySource").onchange =
     $("galleryCategory").onchange =
       () => refresh();

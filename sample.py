@@ -411,12 +411,9 @@ def shell_scene(damaged=False):
     return canvas
 
 
-def flange():
-    """黄铜支架及螺孔。"""
-    y, x = np.indices((500, 720))
-    grain = np.random.default_rng(91).normal(0, 3, x.shape)
-    canvas = np.uint8(np.array([62, 49, 33]) + (grain + x * 0.024)[:, :, None])
-    m = np.zeros(x.shape, np.uint8)
+def flange_mask():
+    """绘制支架时使用的理想几何标注，保留全部六个真实孔。"""
+    m = np.zeros((500, 720), np.uint8)
     cv.fillPoly(
         m,
         [
@@ -445,6 +442,15 @@ def flange():
         (366, 129, 12),
     ]:
         cv.circle(m, (u, v), r, 0, -1)
+    return m
+
+
+def flange():
+    """黄铜支架及螺孔。"""
+    y, x = np.indices((500, 720))
+    grain = np.random.default_rng(91).normal(0, 3, x.shape)
+    canvas = np.uint8(np.array([62, 49, 33]) + (grain + x * 0.024)[:, :, None])
+    m = flange_mask()
     light = 25 * np.cos(0.029 * x + 0.01 * y) + grain + 20 * np.sin(y * 1.37)
     metal = np.uint8(np.clip(np.array([72, 166, 210]) + light[..., None], 0, 255))
     canvas[m > 0] = metal[m > 0]
@@ -463,7 +469,93 @@ def flange():
     return canvas
 
 
+def stripe_chart():
+    """横向正好 24 周的干扰，叠在无裁切余量问题的原创灰阶测试图上。"""
+    h, w = 224, 320
+    a = np.full((h, w), 113, np.uint8)
+    cv.rectangle(a, (24, 27), (295, 190), 160, -1)
+    cv.circle(a, (90, 118), 39, 81, -1, cv.LINE_AA)
+    cv.circle(a, (90, 118), 17, 145, -1, cv.LINE_AA)
+    cv.putText(a, "F / 24", (149, 114), cv.FONT_HERSHEY_DUPLEX, 1.05, 91, 2, cv.LINE_AA)
+    cv.line(a, (153, 138), (260, 151), 201, 4, cv.LINE_AA)
+    wave = np.rint(36 * np.cos(2 * np.pi * 24 * np.arange(w) / w)).astype(np.int16)
+    return (a.astype(np.int16) + wave).astype(np.uint8)
+
+
+def clean_chart(image):
+    """Clean geometry behind the five-tap example; shared crop so truth stays registered."""
+    return image[36:292, 32:352].copy()
+
+
+def blurred_chart():
+    """Independent circular horizontal 5-tap average of the geometric test chart."""
+    a = clean_chart(shapes()).astype(np.float32)
+    return np.rint(sum(np.roll(a, j, axis=1) for j in range(-2, 3)) / 5).astype(
+        np.uint8
+    )
+
+
+def lens_grid_clean():
+    """Synthetic straight calibration-like grid, not a measured camera target."""
+    h, w = 480, 640
+    a = np.full((h, w, 3), 24, np.uint8)
+    for x in range(20, w, 40):
+        cv.line(a, (x, 0), (x, h - 1), (200, 220, 240), 2, cv.LINE_AA)
+    for y in range(20, h, 40):
+        cv.line(a, (0, y), (w - 1, y), (200, 220, 240), 2, cv.LINE_AA)
+    cv.circle(a, (w // 2, h // 2), 36, (60, 180, 255), 3, cv.LINE_AA)
+    return a
+
+
+def lens_grid():
+    """Distort a clean synthetic grid with the demo's known camera model."""
+    a = lens_grid_clean()
+    h, w = a.shape[:2]
+    f = 0.8 * max(w, h)
+    k = np.array([[f, 0, (w - 1) / 2], [0, f, (h - 1) / 2], [0, 0, 1]], np.float64)
+    d = np.array([-0.2, 0.05, 0.01, -0.01, 0], np.float64)
+    yy, xx = np.mgrid[:h, :w]
+    distorted_xy = np.float32(np.stack([xx, yy], axis=-1)).reshape(-1, 1, 2)
+    undistorted_xy = cv.undistortPoints(distorted_xy, k, d, P=k).reshape(h, w, 2)
+    return cv.remap(
+        a, undistorted_xy, None, cv.INTER_LINEAR, borderMode=cv.BORDER_CONSTANT
+    )
+
+
+def chessboard():
+    """Synthetic 10×7 square board, nine by six inner corners."""
+    square, margin = 48, 36
+    cols, rows = 10, 7
+    a = np.full(
+        (rows * square + 2 * margin, cols * square + 2 * margin, 3), 255, np.uint8
+    )
+    for y in range(rows):
+        for x in range(cols):
+            if (x + y) % 2 == 0:
+                a[
+                    margin + y * square : margin + (y + 1) * square,
+                    margin + x * square : margin + (x + 1) * square,
+                ] = 24
+    return a
+
+
+def reconstruction_chart():
+    """Large shapes, narrow attached spurs and small isolated bright/dark dots."""
+    a = np.full((240, 320), 105, np.uint8)
+    cv.rectangle(a, (30, 30), (128, 105), 220, -1)
+    cv.line(a, (128, 65), (185, 65), 220, 2)
+    cv.circle(a, (245, 65), 3, 220, -1)
+    cv.rectangle(a, (30, 150), (128, 212), 25, -1)
+    cv.line(a, (128, 183), (185, 183), 25, 2)
+    cv.circle(a, (245, 183), 3, 25, -1)
+    return a
+
+
 DEMOS = {
+    "reconstruction_chart": ("亮暗区域与细连接", reconstruction_chart),
+    "chessboard": ("合成棋盘格 · 9×6 内角点", chessboard),
+    "lens_grid": ("合成镜头畸变网格", lens_grid),
+    "blurred_chart": ("水平五点运动模糊标板", blurred_chart),
     "shell": ("背壳与遮挡", shell_scene),
     "damage": ("背壳划痕", lambda: shell_scene(True)),
     "flange": ("多孔支架", flange),
@@ -474,4 +566,5 @@ DEMOS = {
     "paper": ("阴影票据", uneven_light),
     "fabrics": ("方向织纹", fabrics),
     "card": ("斜拍色卡", card),
+    "stripe_chart": ("周期条纹标板", stripe_chart),
 }

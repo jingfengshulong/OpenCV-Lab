@@ -26,9 +26,10 @@ def verify(t, folder):
         expect(t.locator("#download")).to_be_enabled(timeout=30000)
         expect(t.locator("#notice")).to_be_hidden()
 
-    def choose(query, add=False):
+    def choose(query, op, add=False):
         t.fill("#search", query)
-        t.locator("#library>div button").nth(int(add)).click()
+        action = "append" if add else "choose"
+        t.locator(f'[data-library-focus="{action}:{op}"]').click()
         ready()
 
     def save(button, name):
@@ -47,10 +48,12 @@ def verify(t, folder):
         t.mouse.move(*coords(*end), steps=10)
         t.mouse.up()
 
-    def check_cli():
+    def check_cli(with_reference=False):
         image = save("download", "结果.png")
         mask = save("saveMask", "本步.png")
         save("source", "原图.png")
+        if with_reference:
+            save("saveTemplate", "参考.png")
         expected = json.loads(save("saveReport", "网页.json"))
         t.click("#python")
         expect(t.locator("#command")).to_contain_text("--mask mask.png")
@@ -67,6 +70,8 @@ def verify(t, folder):
                 "--report",
                 Path(out) / "report.json",
             ]
+            if with_reference:
+                cmd.extend(["--template", "参考.png"])
             subprocess.run(cmd, cwd=folder, check=True)
             assert image == (Path(out) / "输出.png").read_bytes()
             assert mask == (Path(out) / "mask.png").read_bytes()
@@ -89,10 +94,10 @@ def verify(t, folder):
     )
     expect(t.locator("#name")).to_have_text("试件 01.png")
     ready()
-    choose("cv2.resize")
+    choose("cv2.resize", "resize")
     t.fill("#field-percent", "50")
     ready()
-    choose("手绘选区", True)
+    choose("手绘选区", "paint_mask", True)
     t.click("#drawMarks")
     expect(t.locator("#paintSize")).to_contain_text("320 × 220", timeout=20000)
     t.click("#clearPaint")
@@ -179,6 +184,67 @@ def verify(t, folder):
     ready()
     print(
         "5 份新预设、四类种子、GrabCut 调参、失败提示和取消通过。独立脚本输出 PNG、掩码逐字节一致，JSON 解析后相同。"
+    )
+    # 单独导入灰度图和掩码。阈值相等的第一列组不参与直方图统计。
+    src = np.repeat(np.tile(np.uint8([245, 40, 80, 80, 120]), (96, 1)), 32, axis=1)
+    ref = np.where(src == 245, 127, 255).astype(np.uint8)
+    t.fill("#search", "选区均衡")
+    expect(t.locator("#library>div")).to_have_count(4)
+    t.locator("#library>div button").filter(has_text="参考掩码合成").click()
+    t.select_option("#field-combine", "仅参考")
+    t.select_option("#field-output", "选区均衡")
+    for button, name, pixels in [
+        ("upload", "低对比度.png", src),
+        ("pickTemplate", "选区.png", ref),
+    ]:
+        with t.expect_file_chooser() as chooser:
+            t.click("#" + button)
+        chooser.value.set_files(
+            dict(
+                name=name,
+                mimeType="image/png",
+                buffer=cv2.imencode(".png", pixels)[1].tobytes(),
+            )
+        )
+        expect(
+            t.locator("#name" if button == "upload" else "#templateName")
+        ).to_contain_text(name)
+    ready()
+    expect(t.locator("#metricTitle")).to_contain_text("选区均衡 · 灰度")
+    expect(t.locator("#metricGrid")).to_contain_text("95.5, 47.5")
+    expect(t.locator("#metricGrid")).to_contain_text("上、右、下")
+    expect(t.locator("#metricGrid")).to_contain_text("100.0%")
+    expect(t.locator("#metricGrid")).to_contain_text("80.0%")
+    expect(t.locator("#metricGrid")).to_contain_text("40–120")
+    expect(t.locator("#metricGrid")).to_contain_text("0–255")
+    image, mask = check_cli(with_reference=True)
+    report = json.loads((folder / "网页.json").read_text(encoding="utf-8"))["1"]
+    assert report["touching_edges"] == ["top", "right", "bottom"]
+    expected = np.repeat(
+        np.tile(np.uint8([245, 0, 170, 170, 255]), (96, 1)), 32, axis=1
+    )
+    assert np.array_equal(mask, np.uint8(ref > 127) * 255)
+    assert np.array_equal(cv2.imdecode(np.frombuffer(image, np.uint8), -1), expected)
+    save("save", "均衡配方.json")
+    t.fill("#field-threshold", "255")
+    ready()
+    expect(t.locator("#metricNote")).to_contain_text("空掩码")
+    expect(t.locator("#metricGrid strong").filter(has_text="—")).to_have_count(4)
+    empty = json.loads(save("saveReport", "空选区.json"))["1"]
+    expect(t.locator("#metricGrid")).not_to_contain_text("触及输入图边界")
+    assert empty["touching_edges"] == []
+    print("触边方向与独立脚本一致，空选区清除提示")
+    assert empty["centroid"] is None and empty["bbox_fill"] is None
+    print("选区质心 95.5, 47.5、外接框填充率 100%、全图占比 80%、空掩码空值通过")
+    assert save("download", "空选区.png") == save("source", "未改动.png")
+    t.set_input_files("#json", folder / "均衡配方.json")
+    expect(t.locator("#notice")).to_contain_text("参考掩码")
+    t.set_input_files("#templateFile", folder / "参考.png")
+    expect(t.locator("#templateName")).to_contain_text("参考.png")
+    ready()
+    assert image == save("download", "恢复均衡.png")
+    print(
+        "选区均衡通过：文件选择器导入主图和掩码、背景隔离、空选区、重载、脚本 PNG 和独立掩码逐字节一致、JSON 一致"
     )
     assert not errors, errors
     assert all(r.startswith((URL, "data:", "blob:")) for r in requests)

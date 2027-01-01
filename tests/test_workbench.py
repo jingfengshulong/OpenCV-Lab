@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from app import app, sample
 from engine import pipeline, run, script, validate_recipe
 from operators import OPS
+from reference_cache import ReferenceCache
 from runtime import decode, png, roi
 
 client = TestClient(app, base_url="http://127.0.0.1:8765", headers={"X-Lab": "1"})
@@ -89,9 +90,21 @@ def test_external_reference():
 def test_cache_separation():
     a = png(sample[:44, :55])
     token = client.post("/api/upload", content=a).json()["token"]
-    ids = [client.post("/api/template", content=a).json()["token"] for _ in range(3)]
+    ids = [
+        client.post("/api/template", content=a).json()["token"]
+        for _ in range(ReferenceCache.max_items)
+    ]
+    # A recall promotes the oldest reference; the second is evicted instead.
+    assert client.post(
+        "/api/recall", json={"kind": "template", "token": ids[0]}
+    ).is_success
+    ids.append(client.post("/api/template", content=a).json()["token"])
+    assert client.post(
+        "/api/recall", json={"kind": "template", "token": ids[0]}
+    ).is_success
+    assert client.post("/api/recall", json={"token": ids[0]}).status_code == 404
     assert client.post("/api/recall", json={"token": token}).status_code == 200
-    for val in [ids[0], token, None, {}, [".."]]:
+    for val in [ids[1], token, None, {}, [".."]]:
         assert (
             client.post(
                 "/api/recall", json={"kind": "template", "token": val}
@@ -176,3 +189,28 @@ def test_old_recipes():
         path = Path(__file__).parents[1] / "recipes" / (name + ".json")
         raw = json.loads(path.read_text(encoding="utf-8"))
         assert validate_recipe(raw) == raw["steps"]
+
+
+@pytest.mark.parametrize("h,w", [(63, 79), (64, 80)])
+def test_frequency_picker_full_recipe_probe_uses_step_input(h, w):
+    """A probe in slot 16 must see slot 15's output on its unpadded grid."""
+    y, x = np.indices((h, w))
+    src = np.rint(140 + 70 * np.cos(2 * np.pi * (9 * x / w + 4 * y / h))).astype(
+        np.uint8
+    )
+    token = client.post("/api/upload", content=png(src)).json()["token"]
+    prefix = [dict(step("invert"), enabled=False) for _ in range(14)]
+    probe = step("spectrum", dc="去除", window="无")
+    r = render([*prefix, step("flip", direction="左右"), probe], token=token)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert len(body["details"]) == 16 and not body["warning"]
+    spectrum = decode(base64.b64decode(body["image"]["url"].split(",")[1]))[0]
+    assert spectrum.shape == (h, w)
+    # Independent exact spatial input and NumPy reference for bright-peak positions.
+    expected = np.abs(
+        np.fft.fftshift(np.fft.fft2(np.fliplr(src.astype(float)) - src.mean()))
+    )
+    assert set(map(tuple, np.argwhere(spectrum >= 253))) == set(
+        map(tuple, np.argwhere(expected > expected.max() * 0.99))
+    )

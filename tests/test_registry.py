@@ -28,7 +28,12 @@ def test_registry(key):
     assert validate(key, params) == params
     for p in spec["params"]:
         assert p["hint"]
-        for v in [None, True, "unknown", float("nan"), float("inf"), -1000]:
+        invalid = [None, True, "unknown", float("nan"), float("inf")]
+        if "min" in p and "max" in p:
+            invalid.extend([p["min"] - p["step"], p["max"] + p["step"]])
+        else:
+            invalid.append(-1000)
+        for v in invalid:
             with pytest.raises(ValueError):
                 validate(key, {**params, p["key"]: v})
     with pytest.raises(ValueError):
@@ -38,6 +43,9 @@ def test_registry(key):
 @pytest.mark.parametrize("key", OPS)
 @pytest.mark.parametrize("shape", [(77, 131), (140, 167, 3)])
 def test_pixels(key, shape):
+    if key == "calibrated_lens":
+        # Test both grayscale and BGR at the fixed demo camera resolution.
+        shape = (480, 640, *shape[2:])
     a = np.random.default_rng(12).integers(256, size=shape, dtype=np.uint8)
     before = a.copy()
     ns = {"__name__": "test"}

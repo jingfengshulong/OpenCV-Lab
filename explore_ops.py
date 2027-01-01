@@ -28,6 +28,7 @@ from standard_ops import (
     level,
     num,
     op,
+    segment_record,
 )
 
 
@@ -408,7 +409,7 @@ def border(a, margin, mode, value):
     "轮廓几何测量",
     "minEnclosingCircle",
     SHAPE,
-    "灰度分割后分析外轮廓。A 为几何面积 px²，P 为闭合周长 px，R 为最小包围圆半径 px，孔洞不扣除。限 150 万像素。",
+    "灰度分割后分析外轮廓。A 为几何面积 px²，P 为闭合周长 px，R 为最小包围圆半径 px，孔洞不扣除，几何面积不同于像素数；可导出标注轮廓的形状与位置。限 150 万像素。",
     BGR,
     level,
     area,
@@ -428,16 +429,30 @@ def measure(a, level, area, count, shape):
     mask = cv2.threshold(gray(a), level, 255, cv2.THRESH_BINARY)[1]
     curves, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     out = bgr(a)
+    rows = []
     for c in sorted(curves, key=cv2.contourArea, reverse=True)[:count]:
         size = cv2.contourArea(c)
         if size < area or size == 0:
             break
         length = cv2.arcLength(c, True)
         (x, y), r = cv2.minEnclosingCircle(c)
+        m = cv2.moments(c)
+        centroid = [m["m10"] / m["m00"], m["m01"] / m["m00"]]
+        rows.append(
+            {
+                "area_px2": size,
+                "perimeter_px": length,
+                "enclosing_center_xy": [x, y],
+                "enclosing_radius_px": r,
+                "centroid_xy": centroid,
+                "bbox_xywh": list(cv2.boundingRect(c)),
+                "circularity": float(4 * np.pi * size / length**2),
+                "solidity": size / cv2.contourArea(cv2.convexHull(c)),
+            }
+        )
         shown = r
         if shape == "等效面积圆":
-            m = cv2.moments(c)
-            x, y = m["m10"] / m["m00"], m["m01"] / m["m00"]
+            x, y = centroid
             shown = np.sqrt(size / np.pi)
         cv2.drawContours(out, [c], -1, (48, 40, 240), 2)
         cv2.circle(
@@ -460,7 +475,7 @@ def measure(a, level, area, count, shape):
                 thickness,
                 cv2.LINE_AA,
             )
-    return out
+    return out, {"external_count": len(curves), "contours": rows}
 
 
 @op(
@@ -580,7 +595,7 @@ def watershed(a, level, fraction, output):
     "LSD 亚像素线段",
     "createLineSegmentDetector",
     "imgproc__feature",
-    "直接在灰度梯度区域拟合线段，以亚像素端点检测后取整绘制，无需先做 Canny。限 100 万像素。",
+    "直接在灰度梯度区域拟合线段，以亚像素端点检测后取整绘制，无需先做 Canny。报告绘制线段的原始端点、长度和方向。限 100 万像素。",
     BGR,
     num("length", "最短长度 px", 28, 2, 500, "按原始端点间欧氏距离过滤。"),
     num(
@@ -603,12 +618,28 @@ def lsd(a, length, angle, count):
     )
     found = detector.detect(g)[0]
     out = bgr(a)
+    records = []
+    detected = retained = 0
     if found is not None:
         lines = found.reshape(-1, 4)
         lengths = np.linalg.norm(lines[:, :2] - lines[:, 2:], axis=1)
+        detected = len(lines)
+        retained = int(np.count_nonzero(lengths >= length))
         for index in np.argsort(-lengths)[:count]:
             if lengths[index] < length:
                 break
             x, y, u, v = np.rint(lines[index]).astype(int)
             cv2.line(out, (x, y), (u, v), (190, 55, 255), 2, cv2.LINE_AA)
-    return out
+            records.append(segment_record(lines[index], (x, y, u, v)))
+    return out, {
+        "input_wh": [a.shape[1], a.shape[0]],
+        "coordinate_system": "pixel_centers_xy_right_down",
+        "orientation_convention": "clockwise_from_positive_x_mod_180",
+        "detected_count": detected,
+        "retained_count": retained,
+        "filtered_count": detected - retained,
+        "drawn_count": len(records),
+        "detail_limit": count,
+        "truncated": retained > count,
+        "segments": records,
+    }
