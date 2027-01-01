@@ -19,7 +19,7 @@ from pair_ops import HELPERS as HELPERS  # noqa: E402
 
 PAIR_KEYS = tuple(HELPERS)
 TERMINAL = {"sift", "akaze", "brisk", "match_lines"}
-MEASURED = TERMINAL | {"register_pair", "pair_diff"}
+MEASURED = TERMINAL | {"register_pair", "pair_diff", "pair_hist"}
 for key in (
     "orb",
     "corners",

@@ -116,5 +116,12 @@ if __name__ == "__main__":
             executable_path=os.getenv("CHROMIUM_PATH") or shutil.which("chromium"),
             args=["--no-sandbox"],
         )
-        run(browser, os.getenv("LAB_BASE_URL", "http://127.0.0.1:8765/"))
+        run(
+            browser,
+            (
+                os.getenv("LAB_BASE_URL")
+                or os.getenv("LAB_URL")
+                or "http://127.0.0.1:8765/"
+            ),
+        )
         browser.close()

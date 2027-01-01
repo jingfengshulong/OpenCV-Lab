@@ -15,6 +15,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 HOST = "127.0.0.1"
 CHECKS = {
+    "multi-image": ("multi_image_check.py", 120),
+    "pair": ("pair_check.py", 120),
+    "intermediate-cache": ("intermediate_cache_check.py", 120),
+    "tiff": ("tiff_check.py", 120),
     "restore": ("packet_restore_check.py", 120),
     "sweep": ("sweep_reports_check.py", 180),
     "workbench": ("browser_check.py", 900),

@@ -30,6 +30,7 @@
     <script defer src="scan-csv.js"></script>
     <script defer src="contact-sheet.js"></script>
     <script defer src="experiments.js"></script>
+    <script defer src="multi-image.js"></script>
     <script defer src="storyboard.js"></script>
     <script defer src="recipe-shelf.js"></script>
     <script defer src="recipe-shelf-ui.js"></script>
@@ -86,6 +87,7 @@
       <section id="desk">
         <div class="bar">
           <strong id="name">海岬灯塔.png</strong><span class="grow"></span>
+          <button id="multiOpen" disabled>多图验证</button>
           <button id="compare" disabled>擦拭分析</button
           ><button id="solo">仅结果</button
           ><button id="minus" aria-label="缩小">−</button
@@ -506,6 +508,21 @@
         </div>
         <div id="charts"></div>
       </div>
+    </dialog>
+
+    <dialog id="multiBoard" aria-labelledby="multiTitle">
+      <div class="bar boardHead">
+        <h2 id="multiTitle">多图验证</h2><span class="grow"></span>
+        <button id="multiClose">关闭</button>
+      </div>
+      <p>固定当前完整配方和参考图，对比工作区原图和最多 3 张本地图片。每张均按原分辨率处理，只缩小展示图。</p>
+      <div class="bar">
+        <button id="multiPick">选择对照图片</button>
+        <button id="multiClear" disabled>清除选择</button>
+        <input hidden id="multiFiles" type="file" multiple accept="image/png,image/jpeg,image/webp,image/bmp,image/tiff,.tif,.tiff" />
+      </div>
+      <p id="multiStatus" role="status"></p>
+      <div id="multiCards"></div>
     </dialog>
 
     <dialog id="experiments">

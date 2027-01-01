@@ -146,7 +146,7 @@ def verify(browser, base, folder):
 
 
 if __name__ == "__main__":
-    base = os.getenv("LAB_BASE_URL", "http://127.0.0.1:8765/")
+    base = os.getenv("LAB_BASE_URL") or os.getenv("LAB_URL") or "http://127.0.0.1:8765/"
     with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
         browser = pw.chromium.launch(
             executable_path=os.getenv("CHROMIUM_PATH") or shutil.which("chromium"),

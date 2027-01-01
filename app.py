@@ -1,5 +1,6 @@
 import base64
 import io
+import json
 import mimetypes
 import secrets
 import threading
@@ -65,6 +66,8 @@ async def protect(request: Request, call_next):
         )
         if request.url.path == "/api/experiment/restore":
             cap = MAX_ZIP_BYTES
+        if request.url.path == "/api/compare-image":
+            cap = MAX_BYTES + 65536 + 1
         size = request.headers.get("content-length", "")
         if (
             not size.isdigit()
@@ -277,6 +280,55 @@ def export_experiment(body: dict):
             return error("OpenCV 无法处理此输入，请检查图像尺寸和参数")
 
 
+def thumbnail(a):
+    h, w = a.shape[:2]
+    if max(h, w) <= 640:
+        return a
+    scale = 640 / max(h, w)
+    return cv2.resize(
+        a,
+        (max(1, round(w * scale)), max(1, round(h * scale))),
+        interpolation=cv2.INTER_AREA,
+    )
+
+
+def compare_image(body):
+    # A single bounded JSON line + original file bytes (no base64 or shared upload cache).
+    split = body.find(b"\n", 0, 65537)
+    if split < 0:
+        raise ValueError("缺少配方或配方超过 64 KiB")
+    try:
+        config = json.loads(body[:split])
+    except (UnicodeError, ValueError, RecursionError) as exc:
+        raise ValueError("配方不是有效 JSON") from exc
+    if not isinstance(config, dict):
+        raise ValueError("对照请求格式无效")
+    steps = validate_recipe(config.get("recipe"))
+    with lock:
+        patch, expired = recipe_reference(config, steps)
+        src, _ = decode(body[split + 1 :])
+        before = picture(thumbnail(src))
+        out, _, _ = pipeline(
+            src, steps, template_image=patch, reference_expired=expired
+        )
+        return {
+            "input": before,
+            "inputFrame": {"width": src.shape[1], "height": src.shape[0]},
+            "image": picture(thumbnail(out)),
+            "frame": {"width": out.shape[1], "height": out.shape[0]},
+        }
+
+
+@app.post("/api/compare-image")
+async def compare_file(request: Request):
+    try:
+        return await run_in_threadpool(compare_image, await request.body())
+    except ValueError as exc:
+        return error(str(exc))
+    except (cv2.error, OSError, ArithmeticError):
+        return error("无法处理此图片，请检查格式、尺寸和参数")
+
+
 def stage_image(a):
     """Encode immediately; never retain a full-size pipeline intermediate."""
     h, w = a.shape[:2]
@@ -380,13 +432,8 @@ def render(body: dict):
                 "height": out.shape[0],
                 "channels": 1 if out.ndim == 2 else out.shape[2],
             }
-            if compact and max(out.shape[:2]) > 640:
-                f = 640 / max(out.shape[:2])
-                out = cv2.resize(
-                    out,
-                    (max(1, round(out.shape[1] * f)), max(1, round(out.shape[0] * f))),
-                    interpolation=cv2.INTER_AREA,
-                )
+            if compact:
+                out = thumbnail(out)
             full = script(steps) if not warning else None
             return JSONResponse(
                 {

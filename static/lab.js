@@ -1234,6 +1234,15 @@ function measurements(data) {
     $("saveMask").onclick = data.mask
       ? () => download("mask.png", data.mask.url)
       : null;
+  } else if (d.op === "pair_hist") {
+    $("metricTitle").textContent = d.params.space + " · 全图分布";
+    add("交集 · 越高越近", pct(d.intersection));
+    add("巴氏距离 · 越低越近", d.bhattacharyya.toFixed(4));
+    $("metricNote").textContent =
+      (d.params.view === "保留输入"
+        ? "本步保留输入像素。"
+        : "同一分箱内的像素同亮。") +
+      "两项指标均忽略位置，颜色相近的不同物体也可能得分相似。";
   } else if (d.op === "pair_diff") {
     $("metricTitle").textContent = "全图差异 · " + d.params.space;
     const fmt = (x) => Number(x.toPrecision(5)).toString();
@@ -1622,6 +1631,7 @@ function schedule(key = "") {
   $("saveReport").disabled = true;
   $("saveReport").onclick = null;
   window.labExperiments?.invalidate();
+  if ($("multiBoard").open) $("multiBoard").close();
   window.labStoryboard?.invalidate();
   $("openStory").disabled = !original || recipeTooLarge() || !!$("params").querySelector(":invalid");
   rememberEdit(key);
@@ -1838,6 +1848,7 @@ document.addEventListener("DOMContentLoaded", () => {
         $("filter").add(new Option(c, c));
       choose(ops.find((o) => o.id === "canny"));
       useImage({ token: "sample", image: sample }, "海岬灯塔.png");
+      $("multiOpen").disabled = false;
       window.labExperiments?.initialize();
       initializing = false;
       window.gallerySetup(data);

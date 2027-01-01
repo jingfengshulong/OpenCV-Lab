@@ -79,7 +79,7 @@ RECOMMENDED = {
     "damage": "retouch",
     "shell": "paint_mask seed_cut lab_key grabcut",
     "atlas": "corners orb sift akaze brisk phase_shift ecc_align",
-    "oblique": "match_lines register_pair pair_diff pair_blend pair_mask",
+    "oblique": "match_lines register_pair pair_diff pair_blend pair_mask pair_hist",
 }
 SOURCES = {key: name for name, keys in RECOMMENDED.items() for key in keys.split()}
 
@@ -248,7 +248,8 @@ def render_card(body, samples, refs, cache, templates):
             if ref.shape[0] > a.shape[0] or ref.shape[1] > a.shape[1]:
                 raise ValueError("模板大于原图，请改用推荐样例")
         elif (
-            key not in ("match_lines", "register_pair") and ref.shape[:2] != a.shape[:2]
+            key not in ("match_lines", "register_pair", "pair_hist")
+            and ref.shape[:2] != a.shape[:2]
         ):
             if key not in (
                 "shape_compare",

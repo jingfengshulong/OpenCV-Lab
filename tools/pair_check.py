@@ -41,6 +41,33 @@ def verify(page, folder):
         save("saveReport", name)
         return json.loads((folder / name).read_text(encoding="utf-8"))
 
+    def check_export(expected):
+        report_name = "独立-" + expected["1"]["op"] + ".json"
+        page.click("#python")
+        expect(page.locator("#command")).to_contain_text(
+            "--template template.png --report features.json"
+        )
+        save("savePy", "lab.py")
+        page.click("#close")
+        subprocess.run(
+            [
+                sys.executable,
+                "lab.py",
+                "输入.png",
+                "独立.png",
+                "--template",
+                "参考.png",
+                "--report",
+                report_name,
+            ],
+            cwd=folder,
+            check=True,
+        )
+        assert (folder / "结果.png").read_bytes() == (folder / "独立.png").read_bytes()
+        assert expected == json.loads(
+            (folder / report_name).read_text(encoding="utf-8")
+        )
+
     ready()
     preset("lines")
     expect(page.locator("#outMeta")).to_contain_text("1520 × 520")
@@ -166,28 +193,7 @@ def verify(page, folder):
     page.click("#exitBoard")
     save("download", "结果.png")
     save("save", "配方.json")
-    page.click("#python")
-    expect(page.locator("#command")).to_contain_text(
-        "--template template.png --report features.json"
-    )
-    save("savePy", "lab.py")
-    page.click("#close")
-    subprocess.run(
-        [
-            sys.executable,
-            "lab.py",
-            "输入.png",
-            "独立.png",
-            "--template",
-            "参考.png",
-            "--report",
-            "独立.json",
-        ],
-        cwd=folder,
-        check=True,
-    )
-    assert (folder / "结果.png").read_bytes() == (folder / "独立.png").read_bytes()
-    assert expected == json.loads((folder / "独立.json").read_text(encoding="utf-8"))
+    check_export(expected)
     page.set_input_files("#json", folder / "配方.json")
     expect(page.locator("#notice")).to_contain_text("请上传参考图", timeout=20000)
     expect(page.locator("#download")).to_be_disabled()
@@ -211,6 +217,42 @@ def verify(page, folder):
     expect(page.locator("#title")).to_have_text("特征配准")
     ready()
     assert report("刷新.json") == expected
+    # 两张自行合成的图分别有 3/4 和 1/4 红色，尺寸与空间排布均不同。
+    page.fill("#search", "compareHist")
+    page.locator("#library button").first.click()
+    expect(page.locator("#title")).to_have_text("双图直方图比较")
+    ready()
+    for button, name, shape in [
+        ("upload", "输入.png", (120, 160)),
+        ("pickTemplate", "参考.png", (80, 56)),
+    ]:
+        image = np.full((*shape, 3), (0, 255, 0), np.uint8)
+        if button == "upload":
+            image[:, :120] = (0, 0, 255)
+        else:
+            image[:20] = (0, 0, 255)
+        (folder / name).write_bytes(cv2.imencode(".png", image)[1].tobytes())
+        with page.expect_file_chooser() as chooser:
+            page.click("#" + button)
+        with page.expect_response("**/api/render"):
+            chooser.value.set_files(folder / name)
+        ready()
+    expect(page.locator("#metricGrid")).to_contain_text("50.0%")
+    expect(page.locator("#metricGrid")).to_contain_text("0.3660")
+    page.select_option("#field-space", "灰度")
+    page.fill("#field-bins", "2")
+    page.select_option("#field-view", "重合区域")
+    ready()
+    actual = report("分布.json")
+    assert actual["1"]["params"] == dict(space="灰度", bins=2, view="重合区域")
+    save("download", "结果.png")
+    pixels = cv2.imdecode(
+        np.frombuffer((folder / "结果.png").read_bytes(), np.uint8), -1
+    )
+    assert pixels.shape == (120, 160)
+    assert (pixels[:, :120] == 85).all() and (pixels[:, 120:] == 255).all()
+    check_export(actual)
+    print("双图直方图比较：不同尺寸导入、交集和距离、调参、独立脚本 PNG 与报告通过")
     assert not errors, errors
     assert all(r.startswith((URL, "data:", "blob:")) for r in requests)
     print(
