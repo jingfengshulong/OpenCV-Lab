@@ -1,6 +1,7 @@
 """先 python app.py，再在项目根目录运行 python tools/browser_check.py。"""
 
 import base64
+import os
 import shutil
 import subprocess
 import sys
@@ -12,7 +13,7 @@ import cv2
 import numpy as np
 from playwright.sync_api import expect, sync_playwright
 
-URL = "http://127.0.0.1:8765/"
+URL = os.getenv("LAB_URL", "http://127.0.0.1:8765").rstrip("/") + "/"
 
 
 def verify(tab, folder):
@@ -21,10 +22,14 @@ def verify(tab, folder):
     tab.on("pageerror", lambda exc: errors.append(str(exc)))
     tab.on("request", lambda req: seen.append(req.url))
     tab.set_default_timeout(15000)
-    tab.goto(URL)
+    with tab.expect_response(
+        lambda r: r.url == URL + "api/init" and r.ok
+    ) as initialization:
+        tab.goto(URL)
+    expected_ops = initialization.value.json()["ops"]
 
     def ready():
-        expect(tab.locator("#download")).to_be_enabled()
+        expect(tab.locator("#download")).to_be_enabled(timeout=30000)
         expect(tab.locator("#notice")).to_be_hidden()
 
     def get(button, name):
@@ -136,10 +141,22 @@ def verify(tab, folder):
         tab.click("#remove")
     ready()
     buttons = tab.locator("#library>div button:first-child")
-    assert buttons.count() == 102
-    new_count = 0
-    for i in range(buttons.count()):
-        buttons.nth(i).click()
+    expected_ids = {o["id"] for o in expected_ops}
+    actual_ids = buttons.evaluate_all(
+        """els => els.map(b => b.dataset.libraryFocus.split(":")[1])"""
+    )
+    assert len(actual_ids) == len(set(actual_ids)) == len(expected_ids)
+    assert set(actual_ids) == expected_ids
+    expected_added = {o["id"] for o in expected_ops if o["added"]}
+    verified_added = set()
+    for i, op_id in enumerate(actual_ids):
+        button = tab.locator(f'[data-library-focus="choose:{op_id}"]')
+        button.click()
+        calibrated = tab.locator("#calibrationFile").count() != 0
+        if calibrated:
+            tab.select_option("#samples", "lens_grid")
+            expect(tab.locator("#inMeta")).to_contain_text("640 × 480")
+            get("#source", "网格.png")
         extra = []
         if tab.locator("#templateTools").is_visible():
             extra = ["--template", "原图.png"]
@@ -161,14 +178,20 @@ def verify(tab, folder):
             )
         ready()
         expect(tab.locator("#snippet")).to_contain_text("a = ")
-        if buttons.nth(i).locator(".newOp").count():
+        if button.locator(".newOp").count():
             print("核对", i + 1, tab.locator("#title").inner_text())
             get("#download", "preview.png")
             tab.click("#python")
             get("#savePy", "exported.py")
             tab.click("#close")
             subprocess.run(
-                [sys.executable, "exported.py", "原图.png", "independent.png", *extra],
+                [
+                    sys.executable,
+                    "exported.py",
+                    "网格.png" if calibrated else "原图.png",
+                    "independent.png",
+                    *extra,
+                ],
                 cwd=folder,
                 check=True,
                 stdout=subprocess.DEVNULL,
@@ -176,12 +199,17 @@ def verify(tab, folder):
             assert (folder / "independent.png").read_bytes() == (
                 folder / "preview.png"
             ).read_bytes(), tab.locator("#title").inner_text()
-            new_count += 1
+            verified_added.add(op_id)
         assert tab.locator("#after").evaluate(
             "img=>img.decode().then(()=>img.naturalWidth>0)"
         )
-    assert new_count == 54, new_count
-    print("浏览器执行 102 个默认算子，54 个新增算子逐一下载脚本重跑，PNG 字节一致")
+        if calibrated:
+            tab.select_option("#samples", "sample")
+            expect(tab.locator("#inMeta")).to_contain_text("1000 ×")
+    assert verified_added == expected_added, (verified_added, expected_added)
+    print(
+        f"浏览器执行 {len(actual_ids)} 个默认算子，{len(verified_added)} 个新增算子逐一下载脚本重跑，PNG 字节一致"
+    )
     assert not errors, errors
     assert all(u.startswith((URL, "data:", "blob:")) for u in seen)
     for width, height in [(1366, 768), (1024, 768), (390, 844)]:
@@ -198,7 +226,9 @@ def verify(tab, folder):
 
 if __name__ == "__main__":
     with sync_playwright() as pw, tempfile.TemporaryDirectory() as folder:
-        browser = pw.chromium.launch(executable_path=shutil.which("chromium"))
+        browser = pw.chromium.launch(
+            executable_path=os.getenv("CHROMIUM_PATH") or shutil.which("chromium")
+        )
         print("Chromium", browser.version)
         verify(browser.new_page(viewport={"width": 1440, "height": 860}), Path(folder))
         browser.close()

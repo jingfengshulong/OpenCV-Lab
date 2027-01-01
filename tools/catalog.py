@@ -1,5 +1,6 @@
 """从注册表生成中文算子目录。"""
 
+import argparse
 import sys
 from pathlib import Path
 
@@ -31,6 +32,9 @@ def catalog():
                 ]
             )
             for p in o["params"]:
+                if p.get("kind") == "calibration":
+                    lines.append(f"- **{p['label']}** `calibration`　{p['hint']}")
+                    continue
                 if p.get("kind") == "strokes":
                     lines.append(
                         f"- **图上标注** `marks`　{p['hint']} 最多 100 笔、共 1800 点。"
@@ -49,5 +53,20 @@ def catalog():
     return "\n".join(lines)
 
 
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", action="store_true", help="只比较现有目录，不写文件")
+    args = parser.parse_args(argv)
+    path = ROOT / "OPERATORS.md"
+    expected = catalog()
+    if args.check:
+        if not path.is_file() or path.read_text(encoding="utf-8") != expected:
+            print("OPERATORS.md 与注册表不一致，请运行 python -m tools.catalog 重建。")
+            return 1
+    else:
+        path.write_text(expected, encoding="utf-8")
+    return 0
+
+
 if __name__ == "__main__":
-    (ROOT / "OPERATORS.md").write_text(catalog(), encoding="utf-8")
+    sys.exit(main())

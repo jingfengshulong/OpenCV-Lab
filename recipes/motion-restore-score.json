@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "steps": [
+    {
+      "op": "psf_restore",
+      "enabled": true,
+      "params": {
+        "mode": "运动线段",
+        "size": 5,
+        "angle": 0,
+        "k": 0.005
+      }
+    },
+    {
+      "op": "pair_diff",
+      "enabled": true,
+      "params": {
+        "space": "BGR",
+        "gain": 6
+      }
+    }
+  ]
+}

@@ -36,7 +36,7 @@ def params(key, **edits):
 def test_all_cards():
     catalog = client.get("/api/init").json()["gallery"]
     ids = [key for group in catalog["groups"].values() for key in group]
-    assert len(ids) == len(set(ids)) == 40
+    assert len(ids) == len(set(ids)) == 47
     assert set(catalog["cards"]) == set(OPS) | set(ids)
     for card, entry in catalog["cards"].items():
         res = thumbnail(card=card)

@@ -7,6 +7,7 @@ from pair_math import (
     correspond,
     feature_input,
     keypoint_map,
+    overlap_gray_metrics,
     require_reference,
     same_grid,
 )
@@ -25,7 +26,9 @@ COUNT = num(
 )
 LIMIT = "短边 ≥48 px，≤100 万像素"
 SOURCE = "本步输入与参考图各" + LIMIT
-END = " 圆环和短线表示尺度和方向，标记图仅供末步查看。"
+END = (
+    " 圆环和短线表示尺度和方向，标记图仅供末步查看。报告区分检测器返回数与实际绘制数。"
+)
 
 
 @op(
@@ -214,7 +217,7 @@ def match_lines(
         "输出",
         "配准图",
         ["配准图", "有效掩码", "重叠差异", "重叠叠加"],
-        "配准图保留输入通道。掩码为完整插值覆盖区。灰度绝对差或等权混合仅显示有效区，其他像素填黑。",
+        "配准图保留输入通道。掩码为完整插值覆盖区。灰度绝对差或等权混合仅显示有效区，其他像素填黑；灰度误差与 PSNR 均排除无效像素。",
     ),
     external=True,
     source=SOURCE,
@@ -236,7 +239,7 @@ def register_pair(
         raise ValueError("变换后没有有效重叠区域")
     aligned = warp(a)
     diff = cv2.absdiff(gray(aligned), gray(ref))
-    info.update(coverage=float(valid.mean()), mae_gray=float(diff[valid].mean()))
+    info.update(overlap_gray_metrics(diff, valid))
     if view == "有效掩码":
         return valid.astype(np.uint8) * 255, info
     if view == "重叠差异":
@@ -252,7 +255,7 @@ def register_pair(
     "双图绝对差",
     "absdiff",
     "core__array",
-    "同尺寸逐像素相减取绝对值。适合对齐前后检查，光照变化也会产生响应。",
+    "比较同尺寸对齐图像。差图可放大显示，MAE、MSE、RMSE 和 PSNR 始终按所选通道的原始差值计算。",
     "灰度 / BGR",
     choice(
         "space",
@@ -270,7 +273,14 @@ def pair_diff(a, space, gain, *, template_image=None):
     convert = gray if space == "灰度" else bgr
     diff = cv2.absdiff(convert(a), convert(ref))
     gray_diff = diff if space == "灰度" else cv2.absdiff(gray(a), gray(ref))
+    # Accumulate over channel samples, not pixel-vector lengths. Never square in uint8.
+    mse = cv2.norm(diff, cv2.NORM_L2SQR) / diff.size
+    rmse = float(np.sqrt(mse))
     return cv2.convertScaleAbs(diff, alpha=gain), dict(
+        mae=float(diff.mean()),
+        mse=mse,
+        rmse=rmse,
+        psnr_db=float(20 * np.log10(255.0 / rmse)) if rmse else None,
         size=list(diff.shape[:2][::-1]),
         mae_gray=float(gray_diff.mean()),
         max_gray=int(gray_diff.max()),
@@ -409,6 +419,7 @@ for func in [sift, akaze, brisk]:
     HELPERS[func.__name__] = (feature_input, keypoint_map)
 for func in [match_lines, register_pair]:
     HELPERS[func.__name__] = (require_reference, feature_input, correspond)
+HELPERS["register_pair"] += (overlap_gray_metrics,)
 for func in [pair_diff, pair_blend, pair_mask]:
     HELPERS[func.__name__] = (require_reference, same_grid)
 HELPERS["pair_hist"] = (require_reference,)

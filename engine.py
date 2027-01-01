@@ -3,24 +3,67 @@ import inspect
 import math
 from functools import lru_cache
 from time import perf_counter
+from types import MappingProxyType
 
 import cv2
+import numpy as np
 
 import runtime
 from mask_ops import valid_strokes
 from operators import FUNCS, HELPERS, MASK_KEYS, MEASURED, OPS, TERMINAL
+from undistort_calibrated import calibration_arrays
 
 
 def validate(key, params):
     if type(key) is not str or key not in OPS or type(params) is not dict:
         raise ValueError("未知算子或参数格式错误")
     spec = OPS[key]["params"]
+    # Only migrate the *complete* pre-canvas schema; partial or unknown fields remain errors.
+    if key == "perspective" and set(params) == {
+        "x1",
+        "y1",
+        "x2",
+        "y2",
+        "x3",
+        "y3",
+        "x4",
+        "y4",
+    }:
+        params = {**{p["key"]: p["default"] for p in spec}, **params}
+    if key == "external_match" and set(params) == {"ref", "view", "minimum"}:
+        params = {**params, "method": "TM_CCOEFF_NORMED"}
+    if key == "corners" and set(params) == {"count", "quality", "distance"}:
+        params = {**{p["key"]: p["default"] for p in spec}, **params}
+    if key == "flood" and set(params) == {"x", "y", "diff"}:
+        # The old operator was exactly fixed range with four-neighbor connectivity.
+        params = {**params, "connect": "4", "range_mode": "固定范围"}
+    if key == "rotate" and set(params) == {"angle", "scale"}:
+        # Preserve the old warpAffine interpolation and border defaults.
+        params = {**params, "interp": "线性", "edge": "填黑"}
     if set(params) != {p["key"] for p in spec}:
         raise ValueError("参数缺失或包含未知字段")
     for p in spec:
         v = params[p["key"]]
+        if p.get("kind") == "calibration":
+            calibration_arrays(v)
+            continue
         if p.get("kind") == "strokes":
             valid = valid_strokes(v)
+        elif "elements" in p and type(v) is list:
+            k = params["k"]
+            valid = (
+                type(k) is int
+                and len(v) == k
+                and all(
+                    type(row) is str and len(row) == k and set(row) <= {"0", "1"}
+                    for row in v
+                )
+                and any("1" in row for row in v)
+            )
+            if not valid:
+                raise ValueError(
+                    "自定义结构元素须为核尺寸对应的 0/1 方阵，至少选中一格"
+                )
         elif "options" in p:
             valid = v in p["options"]
         else:
@@ -54,6 +97,47 @@ def run(a, key, params, template_image=None, *, report=None, masks=None):
         if report is not None:
             report.update(data, op=key, params=params)
     return result
+
+
+def write_replay_outputs(output, result_png, companions):
+    """Prepare the main PNG first; commit only after optional new files are complete."""
+    import os
+    import stat
+    import tempfile
+    from pathlib import Path
+
+    mode = None
+    if os.path.lexists(output):
+        mode = output.lstat().st_mode
+        if not stat.S_ISREG(mode) or not os.access(output, os.W_OK):
+            raise ValueError("主结果只能覆盖可写的普通 PNG 文件")
+    temp = None
+    created = {}
+    try:
+        with tempfile.NamedTemporaryFile(
+            dir=output.parent, prefix=".opencv-lab-", suffix=".tmp", delete=False
+        ) as staged:
+            temp = Path(staged.name)
+            staged.write(result_png)
+        if mode is not None:
+            temp.chmod(stat.S_IMODE(mode) & 0o777)
+        for path, data in companions:
+            with path.open("xb") as stream:
+                created[path] = os.fstat(stream.fileno())
+                stream.write(data)
+        os.replace(temp, output)
+        temp = None
+    except OSError:
+        for path, identity in created.items():
+            try:
+                if os.path.samestat(identity, path.lstat()):
+                    path.unlink()
+            except FileNotFoundError:
+                pass
+        raise
+    finally:
+        if temp is not None:
+            temp.unlink(missing_ok=True)
 
 
 MAIN = """
@@ -90,15 +174,14 @@ if __name__ == "__main__":
         if HAS_MASK and args.mask and (args.mask.suffix.lower() != ".png" or args.mask.resolve() == args.output.resolve() or args.mask.exists()):
             raise ValueError("请为掩码指定独立且尚不存在的 PNG 路径")
         result, reports, last_mask = process_outputs(original, template_image)
+        companions = []
         if args.report:
             if args.report.suffix.lower() != ".json":
                 raise ValueError("特征报告请使用 .json 后缀")
-            with args.report.open("x", encoding="utf-8") as stream:
-                json.dump(reports, stream, ensure_ascii=False, allow_nan=False)
+            companions.append((args.report, json.dumps(reports, ensure_ascii=False, allow_nan=False).encode("utf-8")))
         if HAS_MASK and args.mask:
-            with args.mask.open("xb") as stream:
-                stream.write(png(last_mask))
-        args.output.write_bytes(png(result))
+            companions.append((args.mask, png(last_mask)))
+        write_replay_outputs(args.output, png(result), companions)
         print(note, result.shape, args.output)
     except (OSError, ValueError, cv2.error) as exc:
         parser.error(str(exc))
@@ -138,7 +221,15 @@ def advance_annotation(annotation, key, params):
     if annotation in MASK_KEYS:
         raise ValueError("透明或叠加图只能用于末步，请改为二值掩码或前景黑底再追加")
     if annotation in TERMINAL or (
-        annotation and key in ("register_pair", "match_lines", "phase_shift")
+        annotation
+        and key
+        in (
+            "register_pair",
+            "match_lines",
+            "phase_shift",
+            "ecc_align",
+            "landmark_affine",
+        )
     ):
         raise ValueError(
             f"{OPS[annotation]['title']} 是标记图，请将它置于末步或禁用后再处理"
@@ -158,6 +249,7 @@ def advance_annotation(annotation, key, params):
         "contours",
         "polygons",
         "lines",
+        "polar_lines",
         "lsd",
         "circles",
         "measure",
@@ -169,14 +261,42 @@ def advance_annotation(annotation, key, params):
     return annotation
 
 
-def pipeline(a, steps, preview=-1, template_image=None, *, capture=None, focus=-1):
-    """执行已校验配方，仅保留请求查看的中间图。"""
+def pipeline(
+    a,
+    steps,
+    preview=-1,
+    template_image=None,
+    *,
+    capture=None,
+    focus=-1,
+    preview_cache=None,
+    source_token=None,
+    observe=None,
+    reference_expired=False,
+):
+    """执行已校验配方。observe(i, a) 同步读取当步输出，不应保留或修改数组。"""
     if type(preview) is not int or not -1 <= preview < len(steps):
         raise ValueError("预览步骤无效")
     selected = None
+    warning = None
     annotation = None
     details = []
-    for i, step in enumerate(steps):
+    cache_key = None
+    hit = None
+    if (
+        preview_cache is not None
+        and type(source_token) is str
+        and template_image is None
+        and capture is None
+        and observe is None
+    ):
+        cache_key = preview_cache.plan(source_token, steps, focus, preview)
+    if cache_key is not None:
+        hit = preview_cache.load(cache_key)
+        if hit is not None:
+            a, details = hit
+    for i in range(len(details), len(steps)):
+        step = steps[i]
         start = perf_counter()
         key = step["op"]
         try:
@@ -187,6 +307,8 @@ def pipeline(a, steps, preview=-1, template_image=None, *, capture=None, focus=-
             }
             report = {}
             if step["enabled"]:
+                if reference_expired and OPS[key]["external"]:
+                    raise ValueError("参考图缓存已失效，请重新上传参考图")
                 annotation = advance_annotation(annotation, key, step["params"])
                 a = run(
                     a,
@@ -202,13 +324,19 @@ def pipeline(a, steps, preview=-1, template_image=None, *, capture=None, focus=-
                 {
                     "input": before,
                     **({"report": report} if report else {}),
-                    "conversion": conversion(step, before["channels"]),
+                    "conversion": conversion(
+                        step, before["channels"], 1 if a.ndim == 2 else a.shape[2]
+                    ),
                     "w": a.shape[1],
                     "h": a.shape[0],
                     "channels": 1 if a.ndim == 2 else a.shape[2],
                     "ms": round((perf_counter() - start) * 1000, 2),
                 }
             )
+            if observe is not None:
+                observe(i, a)
+            if cache_key is not None and i + 1 == cache_key.length:
+                preview_cache.save(cache_key, a, details)
         except (ValueError, cv2.error) as exc:
             reason = (
                 str(exc)
@@ -217,23 +345,56 @@ def pipeline(a, steps, preview=-1, template_image=None, *, capture=None, focus=-
             )
             message = f"第 {i + 1} 步 · {OPS[key]['title']} · {reason}"
             if selected is not None:
-                return selected, details, message
+                warning = message
+                break
             raise ValueError(message) from exc
-    return selected if selected is not None else a, details, None
+    # An identity step can expose the immutable checkpoint, including when
+    # its selected output is returned after a later step failed.
+    out = a if selected is None else selected
+    if hit is not None and np.shares_memory(out, hit[0]):
+        out = out.copy()
+    return out, details, warning
 
 
-def conversion(step, channels):
+def conversion(step, channels, output_channels):
     if not step["enabled"]:
         return "已禁用，输入原样传递"
     key = step["op"]
     if key in MASK_KEYS:
         return step["params"].get("output", "修补图") + " · 独立掩码为输入尺寸 0/255"
+    if key == "mask_boundary":
+        return "四邻域前景内边界 · 精确欧氏距离（px） · BGR 边界叠加"
+    if key == "deltae76":
+        return "双图转浮点 Lab（灰度按中性 sRGB） · ΔE76 映射为单通道显示图"
+    if key == "flood":
+        return "按输入灰度或 BGR 各通道比较 · 输出连通区域二值掩模"
+    if key == "hog_cells":
+        return "灰度梯度投票 · 仅输出末步灰度方向图"
+    if key == "hog_compare":
+        return "双图转灰度并共同裁切 · HOG 描述子比较 · 仅输出末步灰度绝对差"
+    if key == "lbp_compare":
+        return "双图按灰度生成 LBP 编码 · 仅输出末步二值编码不一致图"
+    if key == "ssim_map":
+        return "双图转灰度 · 仅输出末步灰度局部 SSIM 图"
+    if key == "histogram_match":
+        if step["params"]["mode"] == "灰度":
+            return "双图按灰度匹配亮度直方图 · 输出灰度"
+        if channels == 3:
+            return "BGR → YCrCb，仅匹配 Y 后转回 BGR · 参考彩色取 Y"
+        return "输入灰度 · 参考彩色取 Y · 输出灰度"
     if key in TERMINAL:
-        return "按灰度提取 · 仅输出末步 BGR 标记图"
+        # A future terminal grayscale visualization must not be mislabeled BGR.
+        return "按灰度提取 · 仅输出末步 " + (
+            "灰度结果" if output_channels == 1 else "BGR 标记图"
+        )
     if key == "phase_shift":
         return "灰度浮点去均值并补零到偶数最优尺寸 · 输入向参考平移，保留输入通道"
     if key in ("coherence", "phase_only", "dct_map"):
         return "灰度计算 · 浮点响应映射到 8 位显示"
+    if key == "landmark_affine":
+        return "三对点仿射 · 本步输入 → 参考画布，保留输入通道，越界填黑"
+    if key == "ecc_align":
+        return "双图按灰度估计 ECC · 原通道双线性插值到参考坐标，越界填黑"
     if key == "register_pair":
         return "两图按灰度匹配 · 输入映射到参考图坐标"
     if key == "pair_diff":
@@ -264,16 +425,53 @@ def conversion(step, channels):
     return " · ".join(notes) or "直接使用输入通道"
 
 
-@lru_cache(maxsize=128)
+def _snapshot_sources():
+    """Capture the loaded registry's export sources before serving any requests.
+
+    Later requests must not ask inspect for lines in files that may have been
+    replaced since the Python functions were loaded (e.g. by a checkout update).
+    """
+    try:
+        ops = {}
+        helpers = {}
+        helper_sources = {}
+        for key, fn in FUNCS.items():
+            source = inspect.getsource(fn)
+            # Strip the registry decorator; helper definitions remain intact.
+            ops[key] = source[source.index("def ") :]
+            for helper in HELPERS.get(key, ()):
+                if helper not in helper_sources:
+                    helper_sources[helper] = inspect.getsource(helper)
+            helpers[key] = tuple(
+                (helper.__name__, helper_sources[helper])
+                for helper in HELPERS.get(key, ())
+            )
+        return (
+            MappingProxyType(ops),
+            MappingProxyType(helpers),
+            inspect.getsource(runtime),
+            inspect.getsource(runtime.gray),
+            inspect.getsource(write_replay_outputs),
+        )
+    except (OSError, TypeError, ValueError) as exc:
+        raise RuntimeError(
+            "无法读取启动时的导出源码；请确保项目源码完整，停止服务后重新启动"
+        ) from exc
+
+
+_OP_SOURCES, _HELPER_SOURCES, _RUNTIME_SOURCE, _GRAY_SOURCE, _REPLAY_SOURCE = (
+    _snapshot_sources()
+)
+
+
 def op_source(key):
-    source = inspect.getsource(FUNCS[key])
-    return source[source.index("def ") :]
+    return _OP_SOURCES[key]
 
 
 @lru_cache(maxsize=128)
 def implementation(key):
     return "\n\n".join(
-        [op_source(key), *(inspect.getsource(f) for f in HELPERS.get(key, ()))]
+        [op_source(key), *(source for _, source in _HELPER_SOURCES[key])]
     )
 
 
@@ -306,6 +504,8 @@ def script(steps):
         primary = OPS[key]["fn"]
         if key == "register_pair" and step["params"]["model"] == "仿射":
             primary = "cv2.estimateAffine2D"
+        if key == "seeded_noise" and step["params"]["mode"] == "椒盐":
+            primary = "NumPy Generator.choice，不放回抽样"
         label = f"{i}. {OPS[key]['title']} · {primary}"
         if not step["enabled"]:
             calls.append(f"    # 已跳过 {label}")
@@ -314,8 +514,8 @@ def script(steps):
         if OPS[key]["external"]:
             args += ", template_image=template_image"
         annotation = advance_annotation(annotation, key, step["params"])
-        for helper in HELPERS.get(key, ()):
-            functions[helper.__name__] = inspect.getsource(helper)
+        for name, source in _HELPER_SOURCES[key]:
+            functions[name] = source
         functions[key] = op_source(key)
         calls.append(f"    # {label}\n    a = {key}(a{', ' if args else ''}{args})")
         if key in MEASURED:
@@ -327,7 +527,8 @@ def script(steps):
     calls.append("    return a, reports, last_mask\n")
     return header + "\n\n".join(
         [
-            inspect.getsource(runtime),
+            _RUNTIME_SOURCE,
+            _REPLAY_SOURCE,
             f'CV_VERSION = "{cv2.__version__}"',
             f"NEED_TEMPLATE = {external}",
             f"HAS_MASK = {masked}",
@@ -345,9 +546,7 @@ def export(key, params):
 @lru_cache(maxsize=128)
 def calls_for(key):
     """从注册函数的真实源码提取调用表达式，界面显示与导出实现来自同一处。"""
-    tree = ast.parse(
-        inspect.getsource(runtime.gray) if key == "grayscale" else implementation(key)
-    )
+    tree = ast.parse(_GRAY_SOURCE if key == "grayscale" else implementation(key))
     expressions = [
         n
         for n in ast.walk(tree)

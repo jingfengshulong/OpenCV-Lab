@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "steps": [
+    {
+      "op": "register_pair",
+      "enabled": true,
+      "params": {
+        "method": "SIFT",
+        "count": 850,
+        "check": "比值 + 互检",
+        "ratio": 0.75,
+        "model": "单应",
+        "tolerance": 3,
+        "view": "配准图"
+      }
+    },
+    {
+      "op": "ssim_map",
+      "enabled": true,
+      "params": {
+        "window": 11,
+        "sigma": 1.5
+      }
+    }
+  ]
+}

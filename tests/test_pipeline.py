@@ -7,7 +7,7 @@ import cv2
 import numpy as np
 import pytest
 
-from app import sample, samples
+from app import references, sample, samples
 from engine import pipeline, script, validate_recipe
 from runtime import png
 
@@ -33,6 +33,14 @@ def test_cli(path, tmp_path):
     if path.stem.startswith("atlas-"):
         source = samples["oblique"]
         ref = samples["atlas"]
+    elif path.stem == "impulse-median-score":
+        source = ref = samples["atlas"]
+    elif path.stem == "motion-restore-score":
+        source = samples["blurred_chart"]
+        ref = references["demo-clean-chart"][1]
+    elif path.stem == "flange-mask-score":
+        ref = references["demo-flange-truth"][1]
+    if ref is not None:
         (tmp_path / "参考.png").write_bytes(png(ref))
         extra = ["--template", "参考.png"]
     out, details, warning = pipeline(source, steps, template_image=ref)

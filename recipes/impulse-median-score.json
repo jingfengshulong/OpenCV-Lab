@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "steps": [
+    {
+      "op": "seeded_noise",
+      "enabled": true,
+      "params": {
+        "mode": "椒盐",
+        "sigma": 18,
+        "percent": 8,
+        "seed": 42
+      }
+    },
+    {
+      "op": "median",
+      "enabled": true,
+      "params": {
+        "k": 3
+      }
+    },
+    {
+      "op": "pair_diff",
+      "enabled": true,
+      "params": {
+        "space": "BGR",
+        "gain": 3
+      }
+    }
+  ]
+}

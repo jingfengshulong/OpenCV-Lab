@@ -95,6 +95,10 @@ def test_mask_pixels(style):
     assert np.array_equal(mask, truth)
     d = r["details"][0]["report"]
     assert d["bbox"] == [25, 20, 51, 61] and d["mask_pixels"] == np.count_nonzero(truth)
+    # 孔洞不参与像素统计，紧裁输出仍使用输入图坐标。
+    assert d["centroid"] == [50, 50]
+    assert d["touching_edges"] == []
+    assert d["bbox_fill"] == pytest.approx(np.count_nonzero(truth) / (51 * 61))
     assert d["mean"][0] == pytest.approx(src[truth > 0].mean())
     assert d["std"][0] == pytest.approx(src[truth > 0].std())
     if "透明" in style:
@@ -278,3 +282,37 @@ def test_batch_alpha(tmp_path):
         ][2]
         == 4
     )
+
+
+@pytest.mark.parametrize(
+    "points,center,fill",
+    [
+        ([], None, None),
+        ([(6, 1)], [6, 1], 1),
+        ([(1, 2), (5, 2), (1, 4)], [7 / 3, 8 / 3], 3 / 15),
+    ],
+)
+def test_mask_geometry(points, center, fill):
+    # 用暗色孔洞反选，验证跨分离区域的等权质心，背景亮度不应影响读数。
+    src = np.arange(48, dtype=np.uint8).reshape(6, 8)
+    ref = np.full_like(src, 255)
+    for x, y in points:
+        ref[y, x] = 0
+    report = {}
+    params = step("mask_logic", combine="仅参考", invert="反选")["params"]
+    out = run(src, "mask_logic", params, ref, report=report)
+    assert np.array_equal(out, 255 - ref)
+    assert report["centroid"] == center
+    assert report["bbox_fill"] == fill
+    assert report["fraction"] == len(points) / src.size
+
+
+def test_mask_touching_edges():
+    src = np.zeros((5, 7), np.uint8)
+    ref = np.zeros_like(src)
+    ref[0, -1] = ref[4, 0] = 255
+    for edge, expected in [(0, ["left", "top", "right", "bottom"]), (-1, [])]:
+        report = {}
+        params = step("mask_logic", combine="仅参考", edge=edge)["params"]
+        run(src, "mask_logic", params, ref, report=report)
+        assert report["touching_edges"] == expected

@@ -256,14 +256,78 @@
   font-size: 15px;
 }
 #metrics small,
-#metrics p {
+#metrics p,
+#metricNote {
   color: #bdd3d8;
   font-size: 12px;
+}
+#metricNote pre {
+  overflow-x: auto;
+  font: 11px/1.1 monospace;
 }
 #metrics button {
   color: #123e44;
   background: #a8f1df;
   border: 0;
+}
+#saveGeometryCsv {
+  width: 100%;
+  margin-top: 8px;
+}
+#geometryTable {
+  margin-top: 10px;
+}
+#geometryTable summary {
+  cursor: pointer;
+  color: #a8f1df;
+}
+#geometryTableHint {
+  margin: 6px 0;
+}
+.geometryTableScroll {
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid #37616a;
+  border-radius: 5px;
+}
+.geometryTableScroll table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.geometryTableScroll th,
+.geometryTableScroll td {
+  padding: 5px 6px;
+  border-bottom: 1px solid #37616a;
+  white-space: nowrap;
+  text-align: right;
+}
+.geometryTableScroll thead {
+  color: #a8f1df;
+}
+.geometryTableScroll tr:last-child td,
+.geometryTableScroll tbody tr:last-child th {
+  border-bottom: 0;
+}
+.geometryTableScroll:focus-visible,
+#geometryTable summary:focus-visible,
+#geometryTable button:focus-visible {
+  outline: 2px solid #f5ed8c;
+  outline-offset: 2px;
+}
+.geometryPagination {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 7px;
+  font-size: 11px;
+}
+.geometryPagination button {
+  font-size: 11px;
+  padding: 5px 7px;
 }
 #transform {
   margin-top: 8px;
@@ -358,6 +422,7 @@
   color: #9c4b1b;
 }
 #after.alpha,
+#frontLayer.alpha,
 #backLayer.alpha {
   background: repeating-conic-gradient(#e1e9eb 0 25%, #fff 0 50%) 0/18px 18px;
 }
@@ -379,3 +444,243 @@
   max-height: 9em;
   overflow: auto;
 }
+
+.elementPanel {
+  margin-top: 10px;
+  padding: 10px;
+  background: #f4f8f8;
+  border-radius: 9px;
+}
+.elementPanel .bar {
+  justify-content: space-between;
+  font-size: 12px;
+}
+.elementPanel button {
+  padding: 5px 7px;
+}
+.elementGrid {
+  display: grid;
+  grid-template-columns: repeat(var(--side), minmax(0, 1fr));
+  gap: 2px;
+  width: min(100%, calc(32px * var(--side)));
+  margin: 12px auto;
+}
+.elementGrid button {
+  padding: 0;
+  aspect-ratio: 1;
+  border-radius: 2px;
+  opacity: 1;
+}
+.elementGrid button[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.elementGrid button:hover:not(:disabled),
+.elementGrid button:focus-visible {
+  outline: 2px solid #142c34;
+  z-index: 1;
+}
+.elementGrid .anchor {
+  box-shadow: inset 0 0 0 2px #ff9933;
+}
+.elementPanel dialog {
+  width: min(96vw, 78dvh, 720px);
+}
+.elementPanel dialog .elementGrid {
+  width: min(100%, calc(72px * var(--side)));
+}
+.elementPanel dialog > button {
+  margin-top: 14px;
+  width: 100%;
+}
+
+#pickLab,
+#pickFrequency {
+  width: 100%;
+  margin-top: 12px;
+}
+#colorPicker .bar,
+#frequencyPicker .bar {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+#pickStage,
+#freqStage {
+  position: relative;
+  overflow: auto;
+  max-height: 52vh;
+  background: #e8efee;
+  margin-bottom: 12px;
+}
+#pickStage img,
+#freqStage img {
+  display: block;
+  height: auto;
+  width: auto;
+  max-width: 100%;
+  max-height: 50vh;
+  cursor: crosshair;
+  margin: 0 auto;
+  image-rendering: pixelated;
+}
+#pickStage.actualSize img,
+#freqStage.actualSize img {
+  max-width: none;
+  max-height: none;
+}
+#pickChip {
+  width: 1.25em;
+  height: 1.25em;
+  border: 1px solid #849694;
+  border-radius: 3px;
+}
+
+#pickMarker,
+.frequency-marker {
+  position: absolute;
+  pointer-events: none;
+  box-sizing: border-box;
+  width: 12px;
+  height: 12px;
+  border: 2px solid white;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px #172d36, inset 0 0 0 1px #172d36;
+  transform: translate(-50%, -50%);
+}
+
+.frequency-marker.paired {
+  border-style: dashed;
+  border-color: #67fff1;
+}
+
+#storyboard { width: min(94vw, 980px); }
+#storyFrames { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr)); gap: .65rem; }
+#storyFrames > * { display: grid; align-content: start; gap: .45rem; padding: .6rem; text-align: left; white-space: normal; }
+#storyFrames img { width: 100%; height: 128px; object-fit: contain; background: repeating-conic-gradient(#aaa 0 25%, #ddd 0 50%) 50% / 16px 16px; }
+#storyFrames small { display: block; }
+
+#profileDetails { margin-top: 12px; }
+#profileDetails summary { cursor: pointer; font-weight: 600; }
+#profileDetails .bar { margin: 8px 0; gap: 10px; }
+#profileAxis { width: auto; }
+#profilePos { width: min(170px, 27vw); vertical-align: middle; }
+#profileInfo { display: block; font-variant-numeric: tabular-nums; }
+#profilePlot { width: 100%; max-width: 640px; height: auto; display: block; }
+#profileMarker { position: absolute; pointer-events: none; }
+#profileMarker.profileRow { top: var(--line-pos); left: 0; right: 0; border-top: 2px dashed #ffc641; }
+#profileMarker.profileCol { left: var(--line-pos); top: 0; bottom: 0; border-left: 2px dashed #ffc641; }
+
+#editLandmarks { margin-top: 9px; width: 100%; }
+.landmarkFields {
+  display: grid;
+  grid-template-columns: auto repeat(2, minmax(0,1fr));
+  align-items: center;
+  gap: 5px;
+  margin-top: 12px;
+  font-size: 13px;
+}
+#panel .landmarkFields input[type="number"] { width: 100%; padding: 5px 3px; }
+#landmarks { width: min(1240px, 96vw); max-height: 95dvh; }
+#landmarks .bar { flex-wrap: wrap; }
+#landmarks p { margin: 10px 0; color: #485f68; }
+#landmarks #landmarkStatus { color: #82500b; margin-bottom: 0; }
+#landmarkPairs [aria-pressed="true"] { background: #096c62; color: white; }
+#landmarkViews {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0,1fr));
+  gap: 14px;
+  margin-top: 12px;
+}
+.landmarkStage {
+  display: grid;
+  place-items: center;
+  background: #142832;
+  height: min(48dvh, 560px);
+  border-radius: 9px;
+  overflow: hidden;
+  margin: 6px 0;
+}
+.landmarkStage canvas { touch-action: none; cursor: crosshair; display: block; }
+#landmarkViews label { display: flex; align-items: center; gap: 6px; }
+#landmarkViews input { width: 88px; padding: 6px 8px; }
+@media (max-width: 700px) {
+  #landmarks { padding: 12px; }
+  #landmarkViews { grid-template-columns: minmax(0,1fr); gap: 8px; }
+  .landmarkStage { height: clamp(145px, 22dvh, 250px); }
+}
+
+/* Keep the picker anchored when probe text wraps or a result table appears.
+   A content-sized, centred dialog moves the target between hover and click. */
+#inspector:is([data-profile-grid="before"], [data-profile-grid="after"]) {
+  height: min(95dvh, 1000px);
+  scrollbar-gutter: stable;
+}
+#inspector:is([data-profile-grid="before"], [data-profile-grid="after"]) #charts output {
+  display: block;
+  min-height: 3.2em;
+}
+/* Measure one native grid at a time, with no wipe stretching or dragging. */
+#inspector:is([data-profile-grid="before"], [data-profile-grid="after"]) .geoStage {
+  height: min(42dvh, 490px);
+}
+#inspector:is([data-profile-grid="before"], [data-profile-grid="after"]) :is(#splitTools, #divider),
+#inspector[data-profile-grid="after"] #frontLayer,
+#inspector[data-profile-grid="before"] #backLayer {
+  display: none;
+}
+#inspector[data-profile-grid="before"] #frontLayer { clip-path: none !important; }
+#segmentOverlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  display: none;
+  filter: drop-shadow(0 0 2px #000);
+}
+#inspector:is([data-profile-grid="before"], [data-profile-grid="after"]) #segmentOverlay { display: block; }
+#segmentOverlay circle { stroke: #183238; stroke-width: 1.5; }
+#profileGrid { width: auto; }
+#segmentControls:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-bottom: 8px;
+}
+#segmentControls span { white-space: nowrap; font-weight: 600; }
+#segmentControls span::before {
+  content: "";
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 5px;
+  border: 1px solid #183238;
+  border-radius: 50%;
+  background: #49e4c7;
+}
+#segmentControls span + span::before { background: #ffce55; }
+#segmentControls label { margin-left: 4px; color: var(--sub); font-weight: 400; }
+#segmentControls input { width: 72px; padding: 5px; font-variant-numeric: tabular-nums; }
+#segmentControls input:out-of-range, #segmentControls input:user-invalid { border-color: #b14d1f; }
+#segmentControls button { padding: 5px 10px; }
+
+#profilePlot[hidden] { display: none; }
+#regionStats:not([hidden]) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr));
+  gap: 14px;
+  margin: 8px 0;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+#regionStats table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: right;
+}
+#regionStats :is(td, th) { padding: 4px; border-bottom: 1px solid var(--line); }
+#regionStats th:first-child { text-align: left; }
+#regionStats .selected { background: #e4f4ef; color: #07584e; }
+#regionHistogram { display: block; width: 100%; margin-top: 6px; background: #f1f6f6; }
+#profileDetails #regionStats .bar { justify-content: space-between; margin: 0; color: var(--sub); }

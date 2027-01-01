@@ -38,7 +38,7 @@
 }
 .gallerySearch {
   display: grid;
-  grid-template-columns: 2fr 1fr 1.35fr auto;
+  grid-template-columns: 2fr 1fr 1.35fr auto auto;
   gap: 10px;
   margin: 10px 0;
 }
@@ -141,6 +141,10 @@
 }
 .galleryCaption strong {
   font-size: 16px;
+}
+.galleryCaption .op-favorite {
+  padding: 3px 8px;
+  margin-inline-start: auto;
 }
 .galleryCaption span,
 .galleryTag {

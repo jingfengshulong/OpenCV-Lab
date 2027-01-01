@@ -1,5 +1,15 @@
 # OpenCV Lab 1.5.1 · 中文交接报告
 
+## 当前源码交接导航（非新发布标签）
+
+当前注册表为 10 类、139 个算子、15 张原创样图、25 份示例配方；8 组 47 张图鉴参数对照卡不另计算子。实际使用见[五条工作流](docs/WORKFLOWS.md)，算子规格见[目录](OPERATORS.md)，复验方法见[开发与测试](docs/DEVELOPMENT.md)。持续维护包含单步导出、标定、量化测量、纹理和轮廓比较、本地参考图库排名等功能，不在此更改版本号或发布标签。
+
+当前功能源码的独立恢复副本曾运行全量检查（Linux / Python 3.12.16 / OpenCV 4.13.0）：1878 项 pytest、41 项 Node 单测、目录及 Ruff 检查通过，仅现有依赖弃用警告。随后适配搜索参数匹配后的浏览器测试选择器，不改生产代码；实际 Chromium 158 遍历全部 137 个默认算子，并对 89 个新增算子的独立脚本 PNG 核对字节一致。另外验证单步导出、剖面/选区、搜索、缓存、实验包恢复和双图 HOG/LBP/傅里叶轮廓。以上为本地特定输入及依赖下的验证记录，不保证所有参数或其他平台一致。
+
+当前复验入口：python -m tools.checks（全量离线检查）；python -m tools.browser_suite workbench（较慢，工作台逐项执行）；python -m tools.browser_suite profiles region step-export operator-search hog-compare lbp-compare contour-fourier（选定浏览器流程）。
+
+下方保留原各版本历史交接，数量和测试记录只属于相应阶段。
+
 ## 1.5.1 独立脚本验证补丁
 
 从 v1.5.0（3c24e17）建立 release-1.5.1。只改动图鉴专项测试与文档。此前 53 项为浏览器下载后重跑的记录，原有图鉴专项仅对 11 个新增项独立复验。本补丁让该专项随注册表自动纳入所有算子。
@@ -92,7 +102,7 @@
 
 ## 1.2.1 离线批处理
 
-从 v1.2.0（290bbdb）新建 release-1.2.1 分支。新增 batch.py 和 tests/test_batch.py，未改动服务、前端、配方格式或算子。运行 `python batch.py "recipes/shape.json" "图库" "结果"` 即可复用网页同一套校验、解码、计算和 PNG 编码。使用独立模板时加 `--template "模板.png"`。命名、跳过规则与退出码见 [README](README.md#目录批处理121)。批处理只执行整条配方，逐图释放结果，不在内存中堆积整批图像。
+从 v1.2.0（290bbdb）新建 release-1.2.1 分支。新增 batch.py 和 tests/test_batch.py，未改动服务、前端、配方格式或算子。运行 `python batch.py "recipes/shape.json" "图库" "结果"` 即可复用网页同一套校验、解码、计算和 PNG 编码。使用独立模板时加 `--template "模板.png"`。命名、跳过规则与退出码见 [README](README.md#目录批处理)。批处理只执行整条配方，逐图释放结果，不在内存中堆积整批图像。
 
 - 云端 Linux 运行 `python -m pytest -q tests/test_batch.py`，7 项通过。以子进程启动命令行，在中文和空格路径处理同名异扩展的彩色 JPEG、灰度 PNG 与子目录 16 位 RGBA PNG。三张图及另一张独立模板匹配结果与 FastAPI 页面接口的 PNG 逐字节一致。
 - 验证坏图和尺寸小于模板的图会记错且后续图继续，重跑不覆盖已有文件及清单，拒绝缺失模板、非法配方、同目录和双向嵌套的目录。测试覆盖退出码 0、1、2。

@@ -26,7 +26,9 @@ DOCS = {
     "imgproc__segmentation": "d3/d47",
     "imgproc__hal": "d3/df3",
     "core__array": "d2/de8",
+    "video__track": "dc/d6b",
     "features2d": "da/d9b",
+    "objdetect": "d5/d54",
 }
 OPS = {}
 FUNCS = {}
@@ -169,12 +171,51 @@ def binary(a, level, invert):
     )[1]
 
 
+def morph_element(shape, k):
+    if isinstance(shape, list):
+        return np.array([list(row) for row in shape], dtype=np.uint8)
+    if shape in ("水平线", "垂直线"):
+        line = np.zeros((k, k), dtype=np.uint8)
+        line[k // 2, :] = 1
+        return line if shape == "水平线" else line.T.copy()
+    if shape in ("主对角线", "副对角线"):
+        line = np.eye(k, dtype=np.uint8)
+        return line if shape == "主对角线" else np.fliplr(line).copy()
+    codes = {
+        "矩形": cv2.MORPH_RECT,
+        "十字": cv2.MORPH_CROSS,
+        "椭圆": cv2.MORPH_ELLIPSE,
+        "菱形": cv2.MORPH_DIAMOND,
+    }
+    return cv2.getStructuringElement(codes[shape], (k, k))
+
+
+def morph_options():
+    size = kernel(5, 21)
+    shape = choice(
+        "shape",
+        "结构元素",
+        "椭圆",
+        ["矩形", "十字", "椭圆", "菱形", "水平线", "垂直线", "主对角线", "副对角线"],
+        "点击网格自定义参与比较的位置。中心为锚点，非对称核可能使图形偏移。",
+    )
+    # 预览与运算共用 OpenCV 的离散形状，尤其是不同尺寸的椭圆。
+    shape["elements"] = {
+        name: {
+            k: ["".join(map(str, row)) for row in morph_element(name, k)]
+            for k in range(size["min"], size["max"] + 1, size["step"])
+        }
+        for name in shape["options"]
+    }
+    return shape, size
+
+
 @op(
     MORPH,
     "形态学运算",
     "morphologyEx",
     "imgproc__filter",
-    "各通道独立运算。开运算去小亮点，闭运算填小暗孔。",
+    "各通道独立运算。用水平线和垂直线做开运算，比较不同方向的细节。支持自定义形态学核。",
     SAME,
     choice(
         "mode",
@@ -183,14 +224,7 @@ def binary(a, level, invert):
         ["腐蚀", "膨胀", "开运算", "闭运算", "梯度", "顶帽", "黑帽"],
         "腐蚀收缩亮区，膨胀扩展亮区，梯度突出边界。",
     ),
-    choice(
-        "shape",
-        "结构元素",
-        "椭圆",
-        ["矩形", "十字", "椭圆"],
-        "控制参与比较的邻域形状。",
-    ),
-    kernel(5, 21),
+    *morph_options(),
     num("n", "迭代次数", 1, 1, 4, "每个基本腐蚀或膨胀操作的重复次数。"),
 )
 def morphology(a, mode, shape, k, n):
@@ -203,12 +237,7 @@ def morphology(a, mode, shape, k, n):
         "顶帽": cv2.MORPH_TOPHAT,
         "黑帽": cv2.MORPH_BLACKHAT,
     }
-    element = cv2.getStructuringElement(
-        {"矩形": cv2.MORPH_RECT, "十字": cv2.MORPH_CROSS, "椭圆": cv2.MORPH_ELLIPSE}[
-            shape
-        ],
-        (k, k),
-    )
+    element = morph_element(shape, k)
     return cv2.morphologyEx(a, modes[mode], element, iterations=n)
 
 
@@ -217,15 +246,63 @@ def morphology(a, mode, shape, k, n):
     "中心旋转",
     "warpAffine",
     "imgproc__transform",
-    "绕图像中心旋转，保留画布大小，画布外内容裁掉。",
+    "绕像素中心坐标 (w−1)/2,(h−1)/2 旋转与等比缩放，保留画布大小，超出目标画布的内容裁掉。可选择插值和输入采样超界方式；二值/标签掩模建议最近邻。报告 OpenCV 的源→目标仿射矩阵。",
     SAME,
     num("angle", "角度 °", 15, -180, 180, "正值逆时针，负值顺时针。"),
-    num("scale", "缩放倍率", 1.0, 0.1, 3, "小于 1 缩小，空白区域填黑。", 0.05),
+    num(
+        "scale",
+        "缩放倍率",
+        1.0,
+        0.1,
+        3,
+        "小于 1 缩小，大于 1 放大，画布尺寸不变。",
+        0.05,
+    ),
+    choice(
+        "interp",
+        "插值",
+        "线性",
+        ["最近邻", "线性", "三次", "Lanczos"],
+        "最近邻保留离散标签；其余插值可能在边缘产生中间灰度。",
+    ),
+    choice(
+        "edge",
+        "超界像素",
+        "填黑",
+        ["填黑", "复制", "镜像", "循环"],
+        "镜像为 BORDER_REFLECT_101，循环为 BORDER_WRAP；延拓不扩大画布。",
+    ),
 )
-def rotate(a, angle, scale):
+def rotate(a, angle, scale, interp, edge):
     h, w = a.shape[:2]
-    mat = cv2.getRotationMatrix2D(((w - 1) / 2, (h - 1) / 2), angle, scale)
-    return cv2.warpAffine(a, mat, (w, h))
+    bounds(w, h)
+    center = ((w - 1) / 2, (h - 1) / 2)
+    mat = cv2.getRotationMatrix2D(center, angle, scale)
+    methods = {
+        "最近邻": (cv2.INTER_NEAREST, "INTER_NEAREST"),
+        "线性": (cv2.INTER_LINEAR, "INTER_LINEAR"),
+        "三次": (cv2.INTER_CUBIC, "INTER_CUBIC"),
+        "Lanczos": (cv2.INTER_LANCZOS4, "INTER_LANCZOS4"),
+    }
+    borders = {
+        "填黑": (cv2.BORDER_CONSTANT, "BORDER_CONSTANT"),
+        "复制": (cv2.BORDER_REPLICATE, "BORDER_REPLICATE"),
+        "镜像": (cv2.BORDER_REFLECT_101, "BORDER_REFLECT_101"),
+        "循环": (cv2.BORDER_WRAP, "BORDER_WRAP"),
+    }
+    flag, method = methods[interp]
+    border, border_name = borders[edge]
+    out = cv2.warpAffine(a, mat, (w, h), flags=flag, borderMode=border, borderValue=0)
+    return out, dict(
+        input_wh=[w, h],
+        output_wh=[w, h],
+        center_xy=list(center),
+        source_to_output_2x3=mat.tolist(),
+        interpolation=method,
+        border_type=border_name,
+        border_value=0 if border == cv2.BORDER_CONSTANT else None,
+        coordinate_system="pixel_centers_xy_right_down",
+    )
 
 
 @op(
@@ -233,19 +310,89 @@ def rotate(a, angle, scale):
     "Shi-Tomasi 角点",
     "goodFeaturesToTrack",
     "imgproc__feature",
-    "在灰度图上检测角点并用粉色圆环标出。",
+    "在灰度图上检测角点，可用 cornerSubPix 细化位置；粉圈画在最终坐标的最近整数像素上。",
     BGR,
     num("count", "最多角点", 120, 1, 800, "最多保留的高响应点数。"),
     num("quality", "质量系数", 0.03, 0.01, 1, "相对于最强角点的最低响应比例。", 0.01),
     num("distance", "最小间距", 12, 1, 100, "相邻角点至少相隔的像素数。"),
+    choice(
+        "refine",
+        "定位方式",
+        "整像素",
+        ["整像素", "亚像素"],
+        "亚像素按局部灰度梯度迭代，不保证更准确。",
+    ),
+    num("radius", "搜索半径 (px)", 5, 1, 15, "仅用于亚像素；窗口边长为 2 × 半径 + 1。"),
+    num(
+        "iterations",
+        "最大迭代次数",
+        30,
+        1,
+        80,
+        "仅用于亚像素；达到次数或移动量阈值即停止。",
+    ),
+    num(
+        "epsilon",
+        "停止位移 (px)",
+        0.01,
+        0.001,
+        0.1,
+        "仅用于亚像素；相邻迭代移动不超过此值即停止。",
+        0.001,
+    ),
 )
-def corners(a, count, quality, distance):
+def corners(
+    a, count, quality, distance, refine="整像素", radius=5, iterations=30, epsilon=0.01
+):
     result = bgr(a)
-    pts = cv2.goodFeaturesToTrack(gray(a), count, quality, distance)
-    if pts is not None:
-        for x, y in pts.reshape(-1, 2):
-            cv2.circle(result, (round(x), round(y)), 5, (125, 30, 255), 2, cv2.LINE_AA)
-    return result
+    mono = gray(a)
+    h, w = mono.shape
+    points = cv2.goodFeaturesToTrack(mono, count, quality, distance)
+    seeds = (
+        points.reshape(-1, 2) if points is not None else np.empty((0, 2), np.float32)
+    )
+    final = seeds.copy()
+    accepted = np.zeros(len(seeds), dtype=bool)
+    if refine == "亚像素" and len(seeds) and min(w, h) >= 2 * radius + 5:
+        # The patch gradient needs one more pixel beyond its half window.
+        margin = radius + 1
+        upper = np.array([w - 1 - margin, h - 1 - margin])
+        eligible = np.flatnonzero(np.all((seeds >= margin) & (seeds <= upper), axis=1))
+        if len(eligible):
+            refined = cv2.cornerSubPix(
+                mono,
+                seeds[eligible].copy(),
+                (radius, radius),
+                (-1, -1),
+                (
+                    cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_MAX_ITER,
+                    iterations,
+                    epsilon,
+                ),
+            ).reshape(-1, 2)
+            valid = np.all((refined >= margin) & (refined <= upper), axis=1)
+            accepted[eligible[valid]] = True
+            final[eligible[valid]] = refined[valid]
+    moves = np.linalg.norm(final.astype(np.float64) - seeds, axis=1)
+    records = []
+    for i, (x, y) in enumerate(final):
+        cv2.circle(result, (round(x), round(y)), 5, (125, 30, 255), 2, cv2.LINE_AA)
+        if i < 100:
+            records.append(
+                {
+                    "initial_xy": seeds[i].tolist(),
+                    "final_xy": final[i].tolist(),
+                    "subpixel_used": bool(accepted[i]),
+                    "shift_px": float(moves[i]),
+                }
+            )
+    return result, {
+        "input_wh": [w, h],
+        "corner_count": len(seeds),
+        "subpixel_count": int(accepted.sum()),
+        "max_shift_px": float(moves.max()) if len(moves) else None,
+        "corners": records,
+    }
 
 
 CORE = "core__array"
@@ -567,18 +714,52 @@ def adaptive(a, k, bias, method):
     return cv2.adaptiveThreshold(gray(a), 255, m, cv2.THRESH_BINARY, k, bias)
 
 
+def automatic_threshold(a, invert, method):
+    if not a.size:
+        raise ValueError("自动阈值需要至少一个输入像素。")
+    bright = invert == "亮"
+    polarity = cv2.THRESH_BINARY if bright else cv2.THRESH_BINARY_INV
+    threshold, mask = cv2.threshold(gray(a), 0, 255, polarity | method)
+    foreground = cv2.countNonZero(mask)
+    return mask, {
+        "threshold": int(threshold),
+        "foreground_rule": ">" if bright else "<=",
+        "foreground_pixels": foreground,
+        "total_pixels": int(mask.size),
+        "foreground_fraction": foreground / mask.size,
+    }
+
+
 @op(
     EDGE,
     "大津法 Otsu",
     "threshold",
     MISC,
-    "在灰度直方图上自动寻找使类间方差最大的阈值。",
+    "在本步灰度直方图上寻找使类间方差最大的阈值，适合尝试分开两个灰度群。报告实际阈值及白色前景占比。",
     MASK,
     choice("invert", "前景", "亮", ["亮", "暗"], "暗前景会反转输出。"),
 )
 def otsu(a, invert):
-    flag = cv2.THRESH_BINARY if invert == "亮" else cv2.THRESH_BINARY_INV
-    return cv2.threshold(gray(a), 0, 255, flag | cv2.THRESH_OTSU)[1]
+    return automatic_threshold(a, invert, cv2.THRESH_OTSU)
+
+
+@op(
+    EDGE,
+    "三角阈值 Triangle",
+    "threshold",
+    MISC,
+    "用灰度直方图的峰到长尾端连线估计阈值，适合尝试单峰、偏斜的分布；不能保证分出目标。",
+    MASK,
+    choice(
+        "invert",
+        "前景",
+        "亮",
+        ["亮", "暗"],
+        "亮前景取灰度 > 阈值，暗前景取灰度 ≤ 阈值。",
+    ),
+)
+def triangle(a, invert):
+    return automatic_threshold(a, invert, cv2.THRESH_TRIANGLE)
 
 
 @op(
@@ -586,26 +767,42 @@ def otsu(a, invert):
     "距离变换",
     "distanceTransform",
     MISC,
-    "灰度阈值分割后，计算前景到最近背景的距离，归一化到 0–255。",
+    "计算前景像素中心到图内最近背景像素中心的距离；图外不作背景。灰度图按本图范围拉伸到 0–255，报告保留未拉伸的像素距离。",
     GRAY,
     level,
     choice(
         "metric",
         "距离",
         "L2",
-        ["L1", "L2", "C"],
-        "L1 为曼哈顿，L2 为 5×5 近似欧氏，C 为棋盘距离。",
+        ["L1", "L2", "C", "L2 精确"],
+        "L1 为曼哈顿，C 为棋盘距离；L2 保留 5×5 近似欧氏算法，L2 精确使用精确欧氏变换。",
     ),
 )
 def distance_map(a, level, metric):
     mask = cv2.threshold(gray(a), level, 255, cv2.THRESH_BINARY)[1]
-    if mask.all():
-        raise ValueError("距离变换需要至少一个背景像素，请提高阈值")
-    return stretch(
-        cv2.distanceTransform(
-            mask, {"L1": cv2.DIST_L1, "L2": cv2.DIST_L2, "C": cv2.DIST_C}[metric], 5
+    count = int(np.count_nonzero(mask))
+    if count == mask.size:
+        raise ValueError(
+            "图内没有背景像素，距离未定义。请提高灰度阈值或换用含背景的图片。"
         )
-    )
+    norm = {"L1": cv2.DIST_L1, "C": cv2.DIST_C}.get(metric, cv2.DIST_L2)
+    size = cv2.DIST_MASK_PRECISE if metric == "L2 精确" else 5
+    raw = cv2.distanceTransform(mask, norm, size)
+    # Background distances are zero. Sum without allocating a foreground-only copy.
+    maximum = average = peak = None
+    if count:
+        y, x = np.unravel_index(np.argmax(raw), raw.shape)
+        peak = [int(x), int(y)]
+        # SIMD paths can differ below float32 precision; avoid spurious report digits.
+        maximum = round(float(raw[y, x]), 6)
+        average = round(float(raw.sum(dtype=np.float64) / count), 6)
+    return stretch(raw), {
+        "foreground_pixels": count,
+        "background_pixels": int(mask.size) - count,
+        "max_distance_px": maximum,
+        "mean_distance_px": average,
+        "peak_xy": peak,
+    }
 
 
 def rectangle(x, y, w, h):
@@ -694,7 +891,7 @@ def affine(a, tx, ty, shear):
     "四点透视",
     "warpPerspective",
     TRANS,
-    "将四个源点按左上、右上、右下、左下顺序拉正至整个画布。须为顺时针凸四边形。",
+    "将四个源点按左上、右上、右下、左下顺序拉正至整个画布。须为顺时针凸四边形；可保留输入尺寸、按边长估计或指定输出宽高。",
     SAME,
     *[
         num(key, label, d, 0, 100, "按当前图像跨度的百分比定位，左上为原点。", 0.0001)
@@ -709,9 +906,29 @@ def affine(a, tx, ty, shear):
             ("y4", "左下 Y %", 100),
         ]
     ],
+    choice(
+        "canvas",
+        "输出画布",
+        "输入尺寸",
+        ["输入尺寸", "按边长估计", "指定尺寸"],
+        "边长估计分别选上/下、左/右边中较长的像素跨度，不能恢复物体的真实比例。",
+    ),
+    num(
+        "out_w",
+        "指定宽度 px",
+        640,
+        2,
+        4096,
+        "仅指定尺寸时生效；例如已知横向卡片宽高比，可填入同比例尺寸。",
+    ),
+    num(
+        "out_h", "指定高度 px", 480, 2, 4096, "仅指定尺寸时生效；最多 4,194,304 像素。"
+    ),
     editor="quad",
 )
-def perspective(a, x1, y1, x2, y2, x3, y3, x4, y4):
+def perspective(
+    a, x1, y1, x2, y2, x3, y3, x4, y4, canvas="输入尺寸", out_w=640, out_h=480
+):
     h, w = a.shape[:2]
     src = (
         np.float32([[x1, y1], [x2, y2], [x3, y3], [x4, y4]])
@@ -720,6 +937,15 @@ def perspective(a, x1, y1, x2, y2, x3, y3, x4, y4):
     )
     if not cv2.isContourConvex(src) or cv2.contourArea(src, oriented=True) < 1:
         raise ValueError("请检查四个点的顺序、凸性与面积")
+    if canvas == "指定尺寸":
+        w, h = out_w, out_h
+    elif canvas == "按边长估计":
+        edges = np.roll(src.astype(np.float64), -1, axis=0) - src
+        spans = np.hypot(edges[:, 0], edges[:, 1])
+        # Distances are centre-to-centre: a 20-pixel wide strip spans 19 pixels.
+        w = max(2, 1 + int(max(spans[0], spans[2]) + 0.5))
+        h = max(2, 1 + int(max(spans[1], spans[3]) + 0.5))
+    bounds(w, h)
     dst = np.float32([[0, 0], [w - 1, 0], [w - 1, h - 1], [0, h - 1]])
     return cv2.warpPerspective(a, cv2.getPerspectiveTransform(src, dst), (w, h))
 
@@ -812,7 +1038,7 @@ def contours(a, level, area, style):
     "ORB 关键点",
     "ORB_create",
     "features2d",
-    "检测多尺度关键点，蓝色圆环表示尺度，短线表示方向。",
+    "检测多尺度关键点，蓝色圆环表示尺度，短线表示方向。报告按响应列出最多 100 个点，不计算描述子。",
     BGR,
     num("count", "关键点目标数", 250, 10, 1500, "控制保留的关键点数量。"),
     num("threshold", "FAST 阈值", 18, 1, 100, "越低越容易检出弱角点。"),
@@ -823,12 +1049,25 @@ def orb(a, count, threshold, levels):
         raise ValueError("ORB 要求短边至少 32 像素")
     detector = cv2.ORB_create(nfeatures=count, nlevels=levels, fastThreshold=threshold)
     kp = detector.detect(gray(a), None)
-    return cv2.drawKeypoints(
+    view = cv2.drawKeypoints(
         bgr(a),
         kp,
         None,
         color=(255, 94, 30),
         flags=cv2.DRAW_MATCHES_FLAGS_DRAW_RICH_KEYPOINTS,
+    )
+
+    # Only the report is ranked: keep detector order for the original overlay.
+    ranked = sorted(kp, key=lambda p: -p.response)[:100]
+    return view, dict(
+        size=[a.shape[1], a.shape[0]],
+        detected_count=len(kp),
+        count=len(kp),
+        fields=["x", "y", "size_px", "angle_deg", "response", "octave_raw"],
+        points=[
+            [*p.pt, p.size, None if p.angle == -1 else p.angle, p.response, p.octave]
+            for p in ranked
+        ],
     )
 
 
@@ -847,12 +1086,29 @@ def harris(a, block, sensitivity):
     return stretch(np.maximum(response, 0))
 
 
+def segment_record(raw, drawn):
+    """Pixel-centre geometry for exactly one segment passed to cv2.line."""
+    import math
+
+    x, y, u, v = map(float, raw)
+    dx, dy = u - x, v - y
+    length = math.hypot(dx, dy)
+    return {
+        "start_xy": [x, y],
+        "end_xy": [u, v],
+        "length_px": length,
+        "orientation_deg": math.degrees(math.atan2(dy, dx)) % 180 if length else None,
+        "drawn_start_xy": [int(drawn[0]), int(drawn[1])],
+        "drawn_end_xy": [int(drawn[2]), int(drawn[3])],
+    }
+
+
 @op(
     FEAT,
     "线段检测",
     "HoughLinesP",
     "imgproc__feature",
-    "灰度图经 Canny (50, 150) 后用概率霍夫变换检测，最多显示 500 条。限 150 万像素。",
+    "灰度图经 Canny (50, 150) 后用概率霍夫变换检测，最多显示并报告 500 条的端点、长度和方向。限 150 万像素。",
     BGR,
     num("votes", "投票阈值", 50, 5, 300, "直线得到足够像素支持才入选。"),
     num("length", "最短长度", 40, 1, 500, "以像素计。"),
@@ -868,10 +1124,162 @@ def lines(a, votes, length, gap):
         edges, 1, np.pi / 180, votes, minLineLength=length, maxLineGap=gap
     )
     out = bgr(a)
+    records = []
+    detected = 0 if found is None else len(found)
+    limit = 500
     if found is not None:
-        for x, y, u, v in found[:500, 0]:
+        for x, y, u, v in found[:limit, 0]:
             cv2.line(out, (x, y), (u, v), (15, 45, 255), 2, cv2.LINE_AA)
-    return out
+            records.append(segment_record((x, y, u, v), (x, y, u, v)))
+    return out, {
+        "input_wh": [a.shape[1], a.shape[0]],
+        "coordinate_system": "pixel_centers_xy_right_down",
+        "orientation_convention": "clockwise_from_positive_x_mod_180",
+        "detected_count": detected,
+        "retained_count": detected,
+        "drawn_count": len(records),
+        "detail_limit": limit,
+        "truncated": detected > limit,
+        "segments": records,
+    }
+
+
+def clip_polar_line(rho, theta, w, h):
+    """Intersect the infinite line with the closed pixel-centre rectangle."""
+    import math
+
+    c, s = math.cos(theta), math.sin(theta)
+    point, direction = (rho * c, rho * s), (-s, c)
+    lower, upper = -math.inf, math.inf
+    for p, v, last in zip(point, direction, (w - 1, h - 1)):
+        if abs(v) < 1e-12:
+            if not 0 <= p <= last:
+                return None
+            continue
+        a, b = sorted((-p / v, (last - p) / v))
+        lower, upper = max(lower, a), min(upper, b)
+        if lower > upper:
+            return None
+
+    def endpoint(t):
+        return [
+            min(last, max(0, round(p + t * v)))
+            for p, v, last in zip(point, direction, (w - 1, h - 1))
+        ]
+
+    return [endpoint(lower), endpoint(upper)]
+
+
+@op(
+    FEAT,
+    "标准霍夫直线",
+    "HoughLines",
+    "imgproc__feature",
+    "灰度图经 Canny (50, 150) 后在极坐标累加器中检出直线，以 ρ（带符号距离）和 θ（法线角）表示，延伸至图内边界，不是有限线段。限 150 万像素。",
+    BGR,
+    num("rho_step", "距离分辨率 px", 1, 1, 8, "极坐标 ρ 方向的分箱宽度。"),
+    num(
+        "theta_step",
+        "角度分辨率 °",
+        1,
+        1,
+        15,
+        "法线角 θ 在 0–180° 内分箱，内部换算为弧度。",
+    ),
+    num(
+        "votes", "投票阈值", 70, 5, 2000, "累加器阈值，越高通常越少检出；不等于置信度。"
+    ),
+    num(
+        "maximum",
+        "查看峰值上限",
+        50,
+        1,
+        300,
+        "按 OpenCV 返回顺序最多检查及绘制的直线峰值。",
+    ),
+)
+def polar_lines(a, rho_step, theta_step, votes, maximum):
+    import math
+
+    h, w = a.shape[:2]
+    if h * w > 1_500_000:
+        raise ValueError("标准霍夫直线请先缩至 150 万像素内")
+    # Bound the accumulator including padding/rounding in OpenCV's bin count.
+    angle_bins = math.ceil(180 / theta_step) + 3
+    rho_bins = math.ceil((2 * (w + h) + 1) / rho_step) + 3
+    if rho_bins * angle_bins > 2_000_000:
+        raise ValueError("极坐标累加器过大，请增大距离或角度分辨率，或缩小输入")
+    edges = cv2.Canny(gray(a), 50, 150)
+    if cv2.countNonZero(edges) > 150_000:
+        raise ValueError("边缘过密，请先平滑或缩小图像")
+    found = cv2.HoughLines(edges, rho_step, math.radians(theta_step), votes)
+    out = bgr(a)
+    detected = 0 if found is None else len(found)
+    records = []
+    drawn_count = 0
+    if found is not None:
+        for rho, theta in found[:maximum, 0]:
+            rho, theta = float(rho), float(theta)
+            clipped = clip_polar_line(rho, theta, w, h)
+            if clipped is not None:
+                cv2.line(
+                    out,
+                    tuple(clipped[0]),
+                    tuple(clipped[1]),
+                    (15, 45, 255),
+                    2,
+                    cv2.LINE_AA,
+                )
+                drawn_count += 1
+            records.append(
+                {
+                    "rho_px": rho,
+                    "normal_angle_rad": theta,
+                    "normal_angle_deg": math.degrees(theta),
+                    "drawn_start_xy": None if clipped is None else clipped[0],
+                    "drawn_end_xy": None if clipped is None else clipped[1],
+                }
+            )
+    return out, {
+        "input_wh": [w, h],
+        "coordinate_system": "pixel_centers_xy_right_down",
+        "normal_angle_convention": "clockwise_from_positive_x_0_to_pi_rad",
+        "detected_count": detected,
+        "examined_count": len(records),
+        "drawn_count": drawn_count,
+        "detail_limit": maximum,
+        "truncated": detected > maximum,
+        "polar_lines": records,
+    }
+
+
+def template_peak(scores, patch, scope, exclude=None, method="TM_CCOEFF_NORMED"):
+    """Summarize valid top-lefts; the excluded view is never used for a heatmap."""
+    rows, cols = scores.shape
+    h, w = patch.shape
+    count = scores.size
+    if exclude is not None:
+        x0, y0, x1, y1 = exclude
+        overlaps = scores[max(0, y0 - h + 1) : y1, max(0, x0 - w + 1) : x1]
+        count -= overlaps.size
+        if not count:
+            raise ValueError("没有非重叠候选，请缩小模板")
+        overlaps[:] = -2
+    lo, hi, low_xy, high_xy = cv2.minMaxLoc(scores)
+    distance = method == "TM_SQDIFF_NORMED"
+    (x, y), raw = (low_xy, lo) if distance else (high_xy, hi)
+    result = dict(
+        method=method,
+        search_scope=scope,
+        best_score=1.0 - raw if distance else raw,
+        best_xy=[x, y],
+        template_size=[w, h],
+        score_map_size=[cols, rows],
+        candidate_count=count,
+    )
+    if scope == "external":
+        result.update(raw_score=raw, score_transform="1 - raw" if distance else "raw")
+    return result
 
 
 @op(
@@ -879,7 +1287,7 @@ def lines(a, votes, length, gap):
     "同图模板匹配",
     "matchTemplate",
     "imgproc__object",
-    "从当前灰度图裁出模板。热图展示各左上角的相关度；查重时排除与模板重叠的位置。",
+    "从当前灰度图裁出模板。热图及其最高分包含原模板自身；查重仅在不重叠的位置找最高分。报告列出实际像素尺寸、候选数和最佳左上角。",
     BGR,
     choice(
         "view",
@@ -898,16 +1306,23 @@ def template(a, view, x, y, width, height):
     if patch.min() == patch.max():
         raise ValueError("模板为纯色，请选择含纹理的区域")
     scores = cv2.matchTemplate(g, patch, cv2.TM_CCOEFF_NORMED)
-    if view == "相关热图":
+    heatmap = view == "相关热图"
+    box = (x0, y0, x1, y1)
+    report = template_peak(
+        scores,
+        patch,
+        "including_source" if heatmap else "nonoverlap",
+        None if heatmap else box,
+    )
+    report["source_xy"] = [x0, y0]
+    if heatmap:
         return cv2.applyColorMap(
             np.rint((scores + 1) * 127.5).clip(0, 255).astype(np.uint8),
             cv2.COLORMAP_TURBO,
-        )
+        ), report
     h, w = patch.shape
-    scores[max(0, y0 - h + 1) : y1, max(0, x0 - w + 1) : x1] = -2
-    _, score, _, (u, v) = cv2.minMaxLoc(scores)
-    if score < -1:
-        raise ValueError("没有非重叠候选，请缩小模板")
+    u, v = report["best_xy"]
+    score = report["best_score"]
     out = bgr(a)
     cv2.rectangle(out, (x0, y0), (x1 - 1, y1 - 1), (235, 232, 0), 2)
     cv2.rectangle(out, (u, v), (u + w - 1, v + h - 1), (22, 20, 255), 2)
@@ -920,7 +1335,7 @@ def template(a, view, x, y, width, height):
         (22, 20, 255),
         2,
     )
-    return out
+    return out, report
 
 
 @op(
@@ -928,7 +1343,7 @@ def template(a, view, x, y, width, height):
     "连通域着色",
     "connectedComponentsWithStatsWithAlgorithm",
     SHAPE,
-    "对亮前景按连通标签着色，背景为黑，面积为像素数。上限 150 万像素。",
+    "对亮前景按标签着色，黑色表示背景或被过滤的区域。统计全部保留区域，按面积列出最大的 50 个区域（同面积按标签）。上限 150 万像素。",
     BGR,
     level,
     area,
@@ -938,13 +1353,42 @@ def components(a, level, area, connect):
     if a.shape[0] * a.shape[1] > 1500000:
         raise ValueError("连通域请先缩至 150 万像素内")
     mask = cv2.threshold(gray(a), level, 255, cv2.THRESH_BINARY)[1]
-    count, labels, stats, _ = cv2.connectedComponentsWithStatsWithAlgorithm(
+    count, labels, stats, centers = cv2.connectedComponentsWithStatsWithAlgorithm(
         mask, int(connect), cv2.CV_32S, cv2.CCL_SAUF
     )
     colors = np.random.default_rng(42).integers(48, 256, (count, 3), dtype=np.uint8)
     colors[stats[:, cv2.CC_STAT_AREA] < area] = 0
     colors[0] = 0
-    return colors[labels]
+    # Label zero is background, even when the input is entirely foreground.
+    sizes = stats[1:, cv2.CC_STAT_AREA]
+    kept = np.flatnonzero(sizes >= area) + 1
+    pixels = sizes[kept - 1]
+    limit = 50
+    # Avoid sorting every label for tiny, disconnected noise regions.
+    if kept.size > limit:
+        cutoff = np.partition(pixels, pixels.size - limit)[-limit]
+        larger = kept[pixels > cutoff]
+        top = np.concatenate((larger, kept[pixels == cutoff][: limit - larger.size]))
+    else:
+        top = kept
+    top = top[np.lexsort((top, -sizes[top - 1]))]
+    return colors[labels], {
+        "foreground_pixels": int(sizes.sum()),
+        "retained_pixels": int(pixels.sum()),
+        "retained_count": int(kept.size),
+        "detail_limit": limit,
+        "truncated": bool(kept.size > limit),
+        "components": [
+            {
+                "label": int(i),
+                "pixels": int(sizes[i - 1]),
+                "bbox_xywh": stats[i, :4].tolist(),
+                "centroid_xy": centers[i].tolist(),
+                "color_bgr": colors[i].tolist(),
+            }
+            for i in top
+        ],
+    }
 
 
 @op(
@@ -952,26 +1396,49 @@ def components(a, level, area, connect):
     "种子漫水填充",
     "floodFill",
     MISC,
-    "输出与种子颜色相近的连通区域掩模，以各通道绝对差判断。",
+    "从指定种子提取连通区域，输出原尺寸 0/255 掩模。对灰度或 BGR 各通道使用对称容差；固定范围与种子比较，浮动范围与已连通邻点比较，可能沿缓慢变化的渐变扩散。报告原生填充面积和像素包围框，不代表语义主体。",
     MASK,
-    num("x", "种子 X %", 34, 0, 100, "0 为左端，100 为右端。"),
-    num("y", "种子 Y %", 38, 0, 100, "0 为顶端，100 为底端。"),
-    num("diff", "颜色容差", 18, 0, 255, "各通道相对种子的最大允许差值。"),
+    num("x", "种子 X %", 34, 0, 100, "0 为左端，100 为右端；映射到最近像素中心。"),
+    num("y", "种子 Y %", 38, 0, 100, "0 为顶端，100 为底端；映射到最近像素中心。"),
+    num(
+        "diff",
+        "对称颜色容差",
+        18,
+        0,
+        255,
+        "各通道上下容差均为该值（loDiff = upDiff）。",
+    ),
+    choice("connect", "连通性", "4", ["4", "8"], "4 仅上下左右，8 允许对角。"),
+    choice(
+        "range_mode",
+        "比较范围",
+        "固定范围",
+        ["固定范围", "浮动范围"],
+        "固定范围逐像素与种子比较；浮动范围与已连通的相邻像素比较。",
+    ),
 )
-def flood(a, x, y, diff):
+def flood(a, x, y, diff, connect, range_mode):
     h, w = a.shape[:2]
+    bounds(w, h)
     mask = np.zeros((h + 2, w + 2), np.uint8)
     seed = (round((w - 1) * x / 100), round((h - 1) * y / 100))
-    cv2.floodFill(
-        a.copy(),
-        mask,
-        seed,
-        0,
-        (diff,) * 3,
-        (diff,) * 3,
-        4 | cv2.FLOODFILL_MASK_ONLY | cv2.FLOODFILL_FIXED_RANGE | (255 << 8),
+    flags = int(connect) | cv2.FLOODFILL_MASK_ONLY | (255 << 8)
+    if range_mode == "固定范围":
+        flags |= cv2.FLOODFILL_FIXED_RANGE
+    count, _, _, rect = cv2.floodFill(
+        a.copy(), mask, seed, 0, (diff,) * 3, (diff,) * 3, flags
     )
-    return mask[1:-1, 1:-1].copy()
+    return mask[1:-1, 1:-1].copy(), dict(
+        input_wh=[w, h],
+        seed_xy=list(seed),
+        seed_values=np.asarray(a[seed[1], seed[0]]).reshape(-1).tolist(),
+        seed_channels="gray" if a.ndim == 2 else "BGR",
+        connectivity=int(connect),
+        range_mode=range_mode,
+        filled_pixels=int(count),
+        filled_fraction=float(count / (w * h)),
+        bbox_xywh=list(rect),
+    )
 
 
 @op(
@@ -1012,7 +1479,7 @@ def quantize(a, clusters):
     "外部模板匹配",
     "matchTemplate",
     "imgproc__object",
-    "上传额外模板。以灰度归一化相关系数搜索同尺度图案，红框只标出达标的最佳位置。",
+    "上传带纹理模板，按灰度搜索同尺度图案。三种方法统一为分数越高越相似（非概率）；红框只标出达标的最佳位置。",
     BGR,
     choice(
         "ref",
@@ -1026,21 +1493,30 @@ def quantize(a, clusters):
         "输出",
         "最佳位置",
         ["最佳位置", "相关热图"],
-        "热图坐标表示模板左上角，相关系数从 −1 到 1 映射到颜色表。",
+        "热图坐标表示模板左上角；相关系数按 −1～1，另两种按 0～1 着色，均为高分更相似。",
     ),
     num(
         "minimum",
-        "最低相关系数",
+        "最低匹配分数",
         0.75,
         -1,
         1,
-        "仅用于最佳位置，低于此值只显示分数。",
+        "分数大于等于阈值即达标，影响红框，不改变热图。",
         0.01,
+    ),
+    choice(
+        "method",
+        "匹配方法",
+        "TM_CCOEFF_NORMED",
+        ["TM_CCOEFF_NORMED", "TM_CCORR_NORMED", "TM_SQDIFF_NORMED"],
+        "CCOEFF 为去均值相关；CCORR 不去均值；SQDIFF 比较归一化平方差，显示分数为 1 − 原始距离。",
     ),
     source="当前图 + 模板",
     external=True,
 )
-def external_match(a, ref, view, minimum, *, template_image=None):
+def external_match(
+    a, ref, view, minimum, method="TM_CCOEFF_NORMED", *, template_image=None
+):
     if template_image is None:
         raise ValueError(f"请重新导入外部模板 {ref}，脚本需 --template 参数")
     g = gray(a)
@@ -1050,15 +1526,29 @@ def external_match(a, ref, view, minimum, *, template_image=None):
         raise ValueError("模板不能比本步输入更宽或更高")
     if patch.min() == patch.max():
         raise ValueError("模板转灰度后为纯色，请使用带纹理模板")
-    scores = cv2.matchTemplate(g, patch, cv2.TM_CCOEFF_NORMED)
+    methods = {
+        "TM_CCOEFF_NORMED": cv2.TM_CCOEFF_NORMED,
+        "TM_CCORR_NORMED": cv2.TM_CCORR_NORMED,
+        "TM_SQDIFF_NORMED": cv2.TM_SQDIFF_NORMED,
+    }
+    if method not in methods:
+        raise ValueError("未知模板匹配方法")
+    scores = cv2.matchTemplate(g, patch, methods[method])
+    report = template_peak(scores, patch, "external", method=method)
+    x, y = report["best_xy"]
+    score = report["best_score"]
+    report["threshold_passed"] = score >= minimum
     if view == "相关热图":
+        if method == "TM_CCOEFF_NORMED":
+            intensity = (scores + 1) * 127.5
+        else:
+            unit = 1.0 - scores if method == "TM_SQDIFF_NORMED" else scores
+            intensity = unit * 255
         return cv2.applyColorMap(
-            np.rint((scores + 1) * 127.5).clip(0, 255).astype(np.uint8),
-            cv2.COLORMAP_TURBO,
-        )
-    _, score, _, (x, y) = cv2.minMaxLoc(scores)
+            np.rint(intensity).clip(0, 255).astype(np.uint8), cv2.COLORMAP_TURBO
+        ), report
     out = bgr(a)
-    if score >= minimum:
+    if report["threshold_passed"]:
         cv2.rectangle(out, (x, y), (x + w - 1, y + h - 1), (36, 27, 255), 2)
     text = f"{score:.3f} ({x},{y})"
     cv2.putText(
@@ -1074,7 +1564,7 @@ def external_match(a, ref, view, minimum, *, template_image=None):
         1,
         cv2.LINE_AA,
     )
-    return out
+    return out, report
 
 
 @op(
@@ -1127,7 +1617,7 @@ def grabcut(a, x, y, width, height, iterations, output):
     "霍夫圆检测",
     "HoughCircles",
     "imgproc__feature",
-    "中值平滑后用梯度法找圆，绿色圆周、红色圆心。限 100 万像素，最多画 300 个。",
+    "中值平滑后用梯度法找圆，绿色圆周、红色圆心。限 100 万像素，按 OpenCV 返回顺序最多画 300 个，报告同批圆的圆心、半径和直径（像素）。",
     BGR,
     num("min_r", "最小半径 px", 140, 1, 400, "排除过小的圆。"),
     num("max_r", "最大半径 px", 190, 2, 600, "须大于最小半径，较窄区间可减少误检。"),
@@ -1155,11 +1645,45 @@ def circles(a, min_r, max_r, spacing, edge, votes):
         maxRadius=max_r,
     )
     out = bgr(a)
+    detail_limit = 300
+    records = []
+    detected_count = 0 if detections is None else detections.shape[1]
     if detections is not None:
-        for x, y, r in np.rint(detections[0, :300]).astype(int):
+        # Preserve detector order, original cap and exact rasterization.
+        # The floating-point measurement and integer overlay are distinct.
+        for fx, fy, fr in detections[0, :detail_limit]:
+            x, y, r = np.rint([fx, fy, fr]).astype(int)
             cv2.circle(out, (x, y), r, (80, 250, 55), 2, cv2.LINE_AA)
             cv2.circle(out, (x, y), 3, (30, 35, 255), -1)
-    return out
+            records.append(
+                {
+                    "center_xy": [round(float(fx), 3), round(float(fy), 3)],
+                    "radius_px": round(float(fr), 3),
+                    "diameter_px": round(2 * float(fr), 3),
+                    "drawn_center_xy": [int(x), int(y)],
+                    "drawn_radius_px": int(r),
+                }
+            )
+    # Stable reading order for the same displayed set, independent of native
+    # ordering of tied detections. Sorting must never alter the old overlay.
+    records.sort(
+        key=lambda c: (
+            c["center_xy"][1],
+            c["center_xy"][0],
+            c["radius_px"],
+            c["diameter_px"],
+            c["drawn_center_xy"],
+            c["drawn_radius_px"],
+        )
+    )
+    return out, {
+        "input_wh": [w, h],
+        "detected_count": detected_count,
+        "drawn_count": len(records),
+        "detail_limit": detail_limit,
+        "truncated": detected_count > detail_limit,
+        "circles": records,
+    }
 
 
 @op(

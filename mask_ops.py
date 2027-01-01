@@ -67,17 +67,68 @@ def labels(a, marks):
 
 
 def mask_info(a, m):
-    area = cv2.countNonZero(m)
+    # 按最终二值掩码的像素中心等权统计，坐标保持在本步输入图上。
+    moments = cv2.moments(m, binaryImage=True)
+    area = int(moments["m00"])
+    bbox = list(cv2.boundingRect(m)) if area else None
+    edges = []
+    if bbox:
+        x, y, w, h = bbox
+        if x == 0:
+            edges.append("left")
+        if y == 0:
+            edges.append("top")
+        if x + w == m.shape[1]:
+            edges.append("right")
+        if y + h == m.shape[0]:
+            edges.append("bottom")
     mean, std = cv2.meanStdDev(a, mask=m)
     return dict(
         mask_pixels=area,
         fraction=area / m.size,
         size=list(m.shape[::-1]),
-        bbox=list(cv2.boundingRect(m)) if area else None,
+        bbox=bbox,
+        touching_edges=edges,
+        centroid=[moments["m10"] / area, moments["m01"] / area] if area else None,
+        bbox_fill=area / (bbox[2] * bbox[3]) if bbox else None,
         channels="灰度" if a.ndim == 2 else "BGR",
         mean=mean.ravel().tolist() if area else None,
         std=std.ravel().tolist() if area else None,
     )
+
+
+def equalize_selection(a, mask):
+    selected = mask != 0
+    color = a.ndim == 3
+    info = dict(plane="Lab L" if color else "灰度", before=None, after=None, changed=0)
+    out = a.copy()
+    if not selected.any():
+        return out, info
+
+    # 压紧选中像素，排除背景和孔洞。彩色只均衡 L，未改动的像素避免颜色往返误差。
+    pixels = a[selected]
+    if color:
+        lab = cv2.cvtColor(pixels.reshape(-1, 1, 3), cv2.COLOR_BGR2Lab)
+        values = lab[:, :, 0]
+    else:
+        values = pixels.reshape(-1, 1)
+    info["before"] = [int(values.min()), int(values.max())]
+    mapped = cv2.equalizeHist(values)
+    if color:
+        keep = (mapped == values).ravel()
+        lab[:, :, 0] = mapped
+        result = cv2.cvtColor(lab, cv2.COLOR_Lab2BGR).reshape(-1, 3)
+        result[keep] = pixels[keep]
+        out[selected] = result
+        # 超出可表示色域的颜色会被截断，读数以最终 BGR 转回的 L 为准。
+        final = cv2.cvtColor(result.reshape(-1, 1, 3), cv2.COLOR_BGR2Lab)[:, :, 0]
+        info["changed"] = int(np.count_nonzero(np.any(result != pixels, axis=1)))
+    else:
+        out[selected] = mapped.ravel()
+        final = mapped
+        info["changed"] = int(np.count_nonzero(mapped != values))
+    info["after"] = [int(final.min()), int(final.max())]
+    return out, info
 
 
 def show_mask(a, mask, edge, invert, output):
@@ -97,6 +148,8 @@ def show_mask(a, mask, edge, invert, output):
         out = mask
     elif output == "前景黑底":
         out = cv2.copyTo(a, mask)
+    elif output == "选区均衡":
+        out, info["equalization"] = equalize_selection(a, mask)
     elif output == "叠加检查":
         out = bgr(a)
         tint = np.full_like(out, (159, 215, 18))
@@ -136,13 +189,13 @@ def display_options():
             "output",
             "输出",
             "二值掩码",
-            ["二值掩码", "前景黑底", "叠加检查", "透明抠图", "紧裁透明"],
-            "掩码白色为前景。叠加和透明图仅用于末步。紧裁按非零外接框裁切，独立掩码仍为本步输入尺寸。",
+            ["二值掩码", "前景黑底", "选区均衡", "叠加检查", "透明抠图", "紧裁透明"],
+            "选区均衡只统计并调整白色区域的灰度或 Lab L，区外不变。叠加和透明图仅用于末步。独立掩码始终保留原尺寸。",
         ),
     )
 
 
-OUT = "掩码 / 前景 / 叠加 / BGRA"
+OUT = "掩码 / 前景 / 选区均衡 / 叠加 / BGRA"
 
 
 @op(
@@ -294,7 +347,7 @@ def mask_logic(
 
 
 MASK_HELPERS = {
-    k.__name__: (labels, mask_info, show_mask)
+    k.__name__: (labels, mask_info, equalize_selection, show_mask)
     for k in (paint_mask, seed_cut, seed_water, mask_logic)
 }
 MASK_HELPERS["retouch"] = (labels, mask_info)

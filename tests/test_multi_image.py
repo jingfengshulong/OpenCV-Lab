@@ -70,3 +70,29 @@ def test_shared_template_matches_main_preview(monkeypatch):
     assert valid.status_code == 200
     assert np.array_equal(pixels(valid.json()["image"]), cv2.absdiff(src, ref))
     assert post(png(src), [step], template="expired").status_code == 400
+
+
+def test_compare_reference_cache_policy_is_shared_with_render(monkeypatch):
+    # An unrelated image in a board must not keep an unused reference alive.
+    from app import reference_image
+
+    looked_up = []
+
+    def observed(token):
+        looked_up.append(token)
+        return reference_image(token)
+
+    monkeypatch.setattr("app.reference_image", observed)
+    src = png(np.ones((30, 40), np.uint8))
+    step = {
+        "op": "pair_hist",
+        "enabled": False,
+        "params": {"space": "灰度", "bins": 8, "view": "保留输入"},
+    }
+    assert post(src, [step], template="stale-board-reference").status_code == 200
+    assert not looked_up
+    step["enabled"] = True
+    rejected = post(src, [step], template="stale-board-reference")
+    assert rejected.status_code == 400
+    assert "参考图缓存已失效" in rejected.json()["error"]
+    assert looked_up == ["stale-board-reference"]

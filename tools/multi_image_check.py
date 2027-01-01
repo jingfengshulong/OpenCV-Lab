@@ -9,19 +9,22 @@ from playwright.sync_api import expect, sync_playwright
 
 
 def verify(page):
-    page.goto("http://127.0.0.1:8765/")
+    page.goto(os.getenv("LAB_URL", "http://127.0.0.1:8765"))
     expect(page.locator("#download")).to_be_enabled(timeout=15000)
     errors = []
     page.on("pageerror", lambda exc: errors.append(str(exc)))
     rng = np.random.default_rng(348)
     src = rng.integers(80, 110, (70, 100), dtype=np.uint8)
     good = {
-        "name": "样本.png",
-        "mimeType": "image/png",
-        "buffer": cv2.imencode(".png", src)[1].tobytes(),
+        "name": "样本.tiff",
+        "mimeType": "image/tiff",
+        "buffer": cv2.imencode(".tiff", src)[1].tobytes(),
     }
     bad = {**good, "name": "坏图.png", "buffer": b"bad"}
     page.click("#multiOpen")
+    assert {"image/tiff", ".tif", ".tiff"}.issubset(
+        page.locator("#multiFiles").get_attribute("accept").split(",")
+    )
     with page.expect_file_chooser() as chooser:
         page.click("#multiPick")
     chooser.value.set_files([bad, good])
