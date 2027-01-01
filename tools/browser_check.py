@@ -136,7 +136,7 @@ def verify(tab, folder):
         tab.click("#remove")
     ready()
     buttons = tab.locator("#library>div button:first-child")
-    assert buttons.count() == 101
+    assert buttons.count() == 102
     new_count = 0
     for i in range(buttons.count()):
         buttons.nth(i).click()
@@ -180,8 +180,8 @@ def verify(tab, folder):
         assert tab.locator("#after").evaluate(
             "img=>img.decode().then(()=>img.naturalWidth>0)"
         )
-    assert new_count == 53, new_count
-    print("浏览器执行 101 个默认算子，1.2–1.5 新增 53 个逐一下载脚本重跑，PNG 字节一致")
+    assert new_count == 54, new_count
+    print("浏览器执行 102 个默认算子，54 个新增算子逐一下载脚本重跑，PNG 字节一致")
     assert not errors, errors
     assert all(u.startswith((URL, "data:", "blob:")) for u in seen)
     for width, height in [(1366, 768), (1024, 768), (390, 844)]:

@@ -221,3 +221,70 @@ def test_pair_batch(tmp_path):
     assert (tmp_path / "结果/图.png.png").read_bytes() == base64.b64decode(
         expected["image"]["url"].split(",")[1]
     )
+
+
+@pytest.mark.parametrize("space", ["灰度", "HSV H-S", "Lab a-b"])
+def test_pair_hist_known_distributions(space):
+    # 两幅图的红绿占比分别为 3:1 和 1:3，颜色位置和图片尺寸都不同。
+    red, green = [0, 0, 255], [0, 255, 0]
+    left = np.uint8([[red, red, green, red]])
+    right = np.uint8([[green, red], [green, green]] * 2)
+    params = step("pair_hist", space=space)["params"]
+    data = {}
+    excess = run(left, "pair_hist", params, right, report=data)
+    assert data["intersection"] == pytest.approx(0.5)
+    assert data["bhattacharyya"] == pytest.approx(np.sqrt(1 - np.sqrt(3) / 2))
+    assert excess.tolist() == [[170, 170, 0, 170]]
+    params = {**params, "view": "重合区域"}
+    assert np.array_equal(run(left, "pair_hist", params, right), 255 - excess)
+    reverse = {}
+    overlap = run(right, "pair_hist", params, left, report=reverse)
+    assert overlap.tolist() == [[85, 255], [85, 85]] * 2
+    for name in ("intersection", "bhattacharyya"):
+        assert reverse[name] == pytest.approx(data[name])
+
+
+def test_pair_hist_binning():
+    # 仅改变位置与总像素数时分数不变。增加分箱数后，亮度差异才落在不同箱。
+    left = np.uint8([[0, 64, 255]])
+    right = cv2.cvtColor(np.uint8([[255, 64, 0]] * 2), cv2.COLOR_GRAY2BGR)
+    params = step("pair_hist", space="灰度", bins=2)["params"]
+    data = {}
+    for bins in (2, 64):
+        out = run(left, "pair_hist", {**params, "bins": bins}, right, report=data)
+        assert not out.any()
+        assert data["intersection"] == 1 and data["bhattacharyya"] == 0
+    dark, mid = left[:, :1], left[:, 1:2]
+    assert run(dark, "pair_hist", params, mid).item() == 0
+    assert run(dark, "pair_hist", {**params, "bins": 4}, mid, report=data).item() == 255
+    assert data["intersection"] == 0 and data["bhattacharyya"] == 1
+
+
+def test_pair_hist_api_and_export():
+    # 同一参考图测量预处理前后，第一次只读输入，第二次返回重合图。
+    right = ref[::2, ::2].copy()
+    token = client.post("/api/template", content=png(right)).json()["token"]
+    card = client.post(
+        "/api/gallery",
+        json=dict(card="pair_hist", source="current", token="oblique", template=token),
+    )
+    assert card.status_code == 200 and card.json()["refSize"] == [380, 260]
+    chain = [
+        step("pair_hist", space="Lab a-b", view="保留输入"),
+        step("invert"),
+        step("pair_hist", space="灰度", view="重合区域", bins=7),
+    ]
+    body = render(chain, template=token, focus=0).json()
+    first, _, last = body["details"]
+    assert first["channels"] == 3 and last["channels"] == 1
+    assert "Lab a-b" in first["conversion"]
+    ns = {"__name__": "lab"}
+    exec(body["stepCode"], ns)
+    assert np.array_equal(ns["process"](a, right), a)
+    exec(body["code"], ns)
+    image, reports = ns["process_data"](a, right)
+    assert reports == {"1": first["report"], "3": last["report"]}
+    assert png(image) == base64.b64decode(body["image"]["url"].split(",")[1])
+    assert abs(image.mean() / 255 - reports["3"]["intersection"]) <= 0.5 / 255
+    for bad in [dict(bins=1), dict(bins=65), dict(space="RGB"), dict(view="")]:
+        assert render([step("pair_hist", **bad)]).status_code == 400

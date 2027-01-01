@@ -238,6 +238,9 @@ def conversion(step, channels):
         return "两图按灰度匹配 · 输入映射到参考图坐标"
     if key == "pair_diff":
         return "两图转为相同通道 · " + step["params"]["space"]
+    if key == "pair_hist":
+        params = step["params"]
+        return f"两图分别统计 {params['space']} · 按各自像素数归一化 · {params['view']}"
     if key == "pair_mask":
         return "参考转灰度遮罩 · 输入保留通道"
     code = implementation(key)
