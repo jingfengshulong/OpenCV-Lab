@@ -22,6 +22,7 @@ def project(tmp_path, monkeypatch):
     monkeypatch.setattr(sys, "prefix", str(venv))
     versions = dict.fromkeys(launcher.RUNTIME, "2")
     monkeypatch.setattr(launcher.metadata, "version", versions.__getitem__)
+    monkeypatch.setattr(launcher, "find_spec", lambda _: object())
     monkeypatch.setattr(launcher.importlib, "import_module", lambda _: None)
     calls = []
 
@@ -74,6 +75,69 @@ def test_migrate_legacy_offline_and_pip_retry(project, monkeypatch):
         launcher.prepare(root)
     assert legacy.exists() and not marker.exists()
     assert len(calls) == 2 and "--no-index" in calls[0] and "--no-index" not in calls[1]
+
+
+def test_uv_venv_without_pip_checks_offline_and_caches(project, monkeypatch):
+    root, venv, _, calls = project
+    monkeypatch.setattr(launcher, "find_spec", lambda _: None)
+    monkeypatch.setattr(launcher.shutil, "which", lambda _: "/mock path/uv")
+    launcher.prepare(root)
+    launcher.prepare(root)
+    assert calls == [
+        [
+            "/mock path/uv",
+            "pip",
+            "install",
+            "--python",
+            sys.executable,
+            "--offline",
+            "--no-index",
+            "-r",
+            str(root / "requirements.txt"),
+        ]
+    ]
+    assert (venv / "lab-ready-v2").is_file()
+
+
+def test_uv_offline_failure_uses_normal_install(project, monkeypatch):
+    root, venv, _, calls = project
+    monkeypatch.setattr(launcher, "find_spec", lambda _: None)
+    monkeypatch.setattr(launcher.shutil, "which", lambda _: "/mock/uv")
+
+    def run(argv, **kwargs):
+        calls.append(argv)
+        return SimpleNamespace(returncode=1 if "--offline" in argv else 0)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    launcher.prepare(root)
+    assert len(calls) == 2 and "--no-index" in calls[0]
+    assert "--offline" not in calls[1] and "--no-index" not in calls[1]
+    assert calls[1][:5] == ["/mock/uv", "pip", "install", "--python", sys.executable]
+    assert (venv / "lab-ready-v2").is_file()
+
+
+def test_uv_failure_does_not_write_ready_marker(project, monkeypatch):
+    root, venv, _, calls = project
+    monkeypatch.setattr(launcher, "find_spec", lambda _: None)
+    monkeypatch.setattr(launcher.shutil, "which", lambda _: "/mock/uv")
+
+    def fail(argv, **kwargs):
+        calls.append(argv)
+        return SimpleNamespace(returncode=1)
+
+    monkeypatch.setattr(subprocess, "run", fail)
+    with pytest.raises(RuntimeError, match="uv pip installation failed"):
+        launcher.prepare(root)
+    assert len(calls) == 2 and not (venv / "lab-ready-v2").exists()
+
+
+def test_missing_pip_and_uv_has_actionable_error(project, monkeypatch):
+    root, venv, _, calls = project
+    monkeypatch.setattr(launcher, "find_spec", lambda _: None)
+    monkeypatch.setattr(launcher.shutil, "which", lambda _: None)
+    with pytest.raises(RuntimeError, match="uv run app.py"):
+        launcher.prepare(root)
+    assert not calls and not (venv / "lab-ready-v2").exists()
 
 
 def test_native_import_failure_invalidates_cache_without_pip(project, monkeypatch):

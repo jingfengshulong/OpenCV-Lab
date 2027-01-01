@@ -4,9 +4,11 @@ import hashlib
 import importlib
 import os
 import runpy
+import shutil
 import subprocess
 import sys
 from importlib import metadata
+from importlib.util import find_spec
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
@@ -47,19 +49,47 @@ def prepare(root):
     stale = cached != fingerprint(requirements).encode()
     if stale:
         marker.unlink(missing_ok=True)
-        # A legacy empty marker proves nothing. Let pip check the actual versions
-        # using installed packages first, without contacting a package index.
-        pip = [sys.executable, "-m", "pip", "--disable-pip-version-check", "install"]
+        # uv-created environments normally do not contain pip. Use the available
+        # installer against this exact interpreter, never the system environment.
         args = ["-r", str(requirements)]
-        legacy_ok = (venv / "lab-ready-v1").is_file() and subprocess.run(
-            pip + ["--no-index", *args],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        ).returncode == 0
-        if not legacy_ok and subprocess.run(pip + args).returncode:
+        if find_spec("pip") is not None:
+            installer = [
+                sys.executable,
+                "-m",
+                "pip",
+                "--disable-pip-version-check",
+                "install",
+            ]
+            offline_args = ["--no-index"]
+            check_offline = (venv / "lab-ready-v1").is_file()
+            installer_name = "pip"
+        else:
+            uv = shutil.which("uv")
+            if uv is None:
+                raise RuntimeError(
+                    "No pip in .venv and uv was not found on PATH. "
+                    "If using uv, make it available and run uv run app.py; "
+                    "otherwise follow the manual installation instructions in README.md."
+                )
+            installer = [uv, "pip", "install", "--python", sys.executable]
+            offline_args = ["--offline", "--no-index"]
+            check_offline = True
+            installer_name = "uv pip"
+        # A legacy marker is not proof of installed dependencies. uv environments
+        # may already be complete, so try an installed-only check first.
+        offline_ok = (
+            check_offline
+            and subprocess.run(
+                installer + offline_args + args,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            ).returncode
+            == 0
+        )
+        if not offline_ok and subprocess.run(installer + args).returncode:
             raise RuntimeError(
-                "pip installation failed. Check the error above, ensure pip is installed "
-                "in .venv, or follow the offline installation instructions in README.md."
+                f"{installer_name} installation failed. Check the error above, "
+                "or follow the offline installation instructions in README.md."
             )
     # Native wheels may have intact metadata but broken imports. Import once in
     # the application process, so healthy cached launches don't load cv2 twice.
