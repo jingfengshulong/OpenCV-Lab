@@ -1,4 +1,5 @@
 import base64
+import json
 import mimetypes
 import secrets
 import threading
@@ -46,6 +47,8 @@ async def protect(request: Request, call_next):
         cap = (
             MAX_BYTES if request.url.path in ("/api/upload", "/api/template") else 65536
         )
+        if request.url.path == "/api/compare-image":
+            cap = MAX_BYTES + 65536 + 1
         size = request.headers.get("content-length", "")
         if (
             not size.isdigit()
@@ -155,6 +158,59 @@ def gallery(body: dict):
             return error("该尺寸或内容无法生成缩略图，请改用推荐样例")
 
 
+def thumbnail(a):
+    h, w = a.shape[:2]
+    if max(h, w) <= 640:
+        return a
+    scale = 640 / max(h, w)
+    return cv2.resize(
+        a,
+        (max(1, round(w * scale)), max(1, round(h * scale))),
+        interpolation=cv2.INTER_AREA,
+    )
+
+
+def reference_image(ref):
+    if type(ref) is not str:
+        return None
+    return references[ref][1] if ref in references else templates.get(ref)
+
+
+def compare_image(body):
+    # A single bounded JSON line + original file bytes (no base64 or shared upload cache).
+    split = body.find(b"\n", 0, 65537)
+    if split < 0:
+        raise ValueError("缺少配方或配方超过 64 KiB")
+    try:
+        config = json.loads(body[:split])
+    except (UnicodeError, ValueError, RecursionError) as exc:
+        raise ValueError("配方不是有效 JSON") from exc
+    if not isinstance(config, dict):
+        raise ValueError("对照请求格式无效")
+    steps = validate_recipe(config.get("recipe"))
+    with lock:
+        patch = reference_image(config.get("template"))
+        src, _ = decode(body[split + 1 :])
+        before = picture(thumbnail(src))
+        out, _, _ = pipeline(src, steps, template_image=patch)
+        return {
+            "input": before,
+            "inputFrame": {"width": src.shape[1], "height": src.shape[0]},
+            "image": picture(thumbnail(out)),
+            "frame": {"width": out.shape[1], "height": out.shape[0]},
+        }
+
+
+@app.post("/api/compare-image")
+async def compare_file(request: Request):
+    try:
+        return await run_in_threadpool(compare_image, await request.body())
+    except ValueError as exc:
+        return error(str(exc))
+    except (cv2.error, OSError, ArithmeticError):
+        return error("无法处理此图片，请检查格式、尺寸和参数")
+
+
 @app.post("/api/render")
 def render(body: dict):
     with lock:
@@ -171,10 +227,7 @@ def render(body: dict):
             if type(compact) is not bool:
                 return error("缩略图参数无效")
             start = perf_counter()
-            ref = body.get("template")
-            patch = templates.get(ref) if type(ref) is str else None
-            if type(ref) is str and ref in references:
-                patch = references[ref][1]
+            patch = reference_image(body.get("template"))
             capture = {}
             out, details, warning = pipeline(
                 a,
@@ -192,13 +245,8 @@ def render(body: dict):
                 "height": out.shape[0],
                 "channels": 1 if out.ndim == 2 else out.shape[2],
             }
-            if compact and max(out.shape[:2]) > 640:
-                f = 640 / max(out.shape[:2])
-                out = cv2.resize(
-                    out,
-                    (max(1, round(out.shape[1] * f)), max(1, round(out.shape[0] * f))),
-                    interpolation=cv2.INTER_AREA,
-                )
+            if compact:
+                out = thumbnail(out)
             full = script(steps) if not warning else None
             return JSONResponse(
                 {

@@ -661,6 +661,7 @@ function schedule(key = "") {
   $("saveReport").disabled = true;
   $("saveReport").onclick = null;
   window.labExperiments?.invalidate();
+  if ($("multiBoard").open) $("multiBoard").close();
   rememberEdit(key);
   saveSession();
   if ($("inspector").open) $("inspector").close();
@@ -864,6 +865,7 @@ document.addEventListener("DOMContentLoaded", () => {
         $("filter").add(new Option(c, c));
       choose(ops.find((o) => o.id === "canny"));
       useImage({ token: "sample", image: sample }, "海岬灯塔.png");
+      $("multiOpen").disabled = false;
       window.labExperiments?.initialize();
       initializing = false;
       window.gallerySetup(data);
