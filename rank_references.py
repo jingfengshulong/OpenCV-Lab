@@ -9,7 +9,14 @@ from pathlib import Path
 
 import cv2
 
-from batch import EXTENSIONS, linked, paired_image, paired_root, write_new_group
+from batch import (
+    EXTENSIONS,
+    linked,
+    paired_image,
+    paired_image_with_bytes,
+    paired_root,
+    write_new_group,
+)
 from engine import run, validate_recipe
 from ranking_sheet import DEFAULT_SHEET_TOP_K, MAX_SHEET_TOP_K, ContactSheet
 
@@ -97,7 +104,21 @@ def rank_key(row, order):
     )
 
 
-def rank_references(recipe_path, query_path, reference_dir, metric=None, *, sheet=None):
+def rank_references(
+    recipe_path,
+    query_path,
+    reference_dir,
+    metric=None,
+    *,
+    sheet=None,
+    exclude_query_copies=False,
+):
+    def read_input(root, relative):
+        if exclude_query_copies:
+            return paired_image_with_bytes(root, relative)
+        image, identity = paired_image(root, relative)
+        return image, identity, None
+
     recipe, field, order = read_recipe(recipe_path, metric)
     step = recipe["steps"][0]
     root = paired_root(reference_dir)
@@ -105,7 +126,7 @@ def rank_references(recipe_path, query_path, reference_dir, metric=None, *, shee
         raise ValueError("图库须为已存在的普通目录")
     names = candidate_names(root)
     try:
-        query, identity = paired_image(
+        query, identity, query_bytes = read_input(
             paired_root(query_path.parent), Path(query_path.name)
         )
     except ValueError as exc:
@@ -116,9 +137,20 @@ def rank_references(recipe_path, query_path, reference_dir, metric=None, *, shee
     for name in names:
         row = {"reference": name, "rank": None, "score": None}
         try:
-            ref, ref_identity = paired_image(root, Path(name))
+            ref, ref_identity, ref_bytes = read_input(root, Path(name))
             row["same_file_as_query"] = os.path.samestat(identity, ref_identity)
             row["reference_wh"] = [ref.shape[1], ref.shape[0]]
+            if exclude_query_copies and (
+                row["same_file_as_query"] or query_bytes == ref_bytes
+            ):
+                reason = (
+                    "same_file_as_query"
+                    if row["same_file_as_query"]
+                    else "identical_query_bytes"
+                )
+                row.update(status="excluded", reason=reason)
+                rows.append(row)
+                continue
             report = {}
             run(query, step["op"], step["params"], ref, report=report)
             state, score = score_report(report, field)
@@ -139,7 +171,8 @@ def rank_references(recipe_path, query_path, reference_dir, metric=None, *, shee
     for i, row in enumerate(ranked, 1):
         row["rank"] = i
     unranked = [row for row in rows if row["status"] != "ranked"]
-    counts = {state: sum(row["status"] == state for row in rows) for state in STATES}
+    states = STATES + (("excluded",) if exclude_query_copies else ())
+    counts = {state: sum(row["status"] == state for row in rows) for state in states}
     return {
         "version": 1,
         "query": query_path.name,
@@ -147,6 +180,7 @@ def rank_references(recipe_path, query_path, reference_dir, metric=None, *, shee
         "recipe": recipe,
         "metric": field,
         "order": order,
+        **({"exclude_query_copies": True} if exclude_query_copies else {}),
         "counts": counts,
         "results": ranked + unranked,
     }
@@ -172,6 +206,11 @@ def main(argv=None):
         "--top-k",
         type=int,
         help=f"缩略图显示前 1–{MAX_SHEET_TOP_K} 名，默认 {DEFAULT_SHEET_TOP_K}；不截断 JSON",
+    )
+    parser.add_argument(
+        "--exclude-query-copies",
+        action="store_true",
+        help="不评分查询文件及其逐字节相同的副本；仍列入 JSON",
     )
     args = parser.parse_args(argv)
     try:
@@ -202,7 +241,12 @@ def main(argv=None):
         elif args.top_k is not None:
             raise ValueError("--top-k 需要 --sheet")
         result = rank_references(
-            args.recipe, args.query, args.references, args.metric, sheet=sheet
+            args.recipe,
+            args.query,
+            args.references,
+            args.metric,
+            sheet=sheet,
+            exclude_query_copies=args.exclude_query_copies,
         )
         data = json.dumps(result, indent=2, ensure_ascii=False, allow_nan=False)
         artifacts = {"ranking": (data + "\n").encode("utf-8", "backslashreplace")}

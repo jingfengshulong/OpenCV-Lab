@@ -47,6 +47,12 @@ def paired_root(path):
 
 
 def paired_image(root, relative):
+    image, identity, _ = paired_image_with_bytes(root, relative)
+    return image, identity
+
+
+def paired_image_with_bytes(root, relative):
+    """Decode once; return the stat and bounded encoded bytes from that same open."""
     if relative.anchor or ".." in relative.parts or not relative.name:
         raise ValueError("参考图名称必须是图库内的相对路径")
     try:
@@ -74,7 +80,7 @@ def paired_image(root, relative):
         # OS errors often contain absolute paths; the manifest already names the pair.
         raise ValueError("无法读取配对参考图，请检查路径和权限") from exc
     try:
-        return decode(data)[0], identity
+        return decode(data)[0], identity, data
     except ValueError as exc:
         raise ValueError(f"配对参考图解码失败：{exc}") from exc
 

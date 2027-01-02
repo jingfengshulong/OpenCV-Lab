@@ -229,6 +229,11 @@ def test_symlinks_sizes_and_directory_limits(tmp_path, monkeypatch):
         rows["oversize.png"]["status"] == "error"
         and "12 MiB" in rows["oversize.png"]["reason"]
     )
+    filtered = ranking.rank_references(recipe, query, refs, exclude_query_copies=True)
+    filtered_rows = {r["reference"]: r for r in filtered["results"]}
+    assert filtered_rows["ok.png"]["reason"] == "identical_query_bytes"
+    for invalid in ("outside.png", "oversize.png"):
+        assert filtered_rows[invalid] == rows[invalid]
     with pytest.raises(ValueError, match="链接|重定向"):
         ranking.rank_references(recipe, query, tmp_path / "linked_dir")
     with pytest.raises(ValueError, match="链接"):
@@ -246,6 +251,8 @@ def test_symlinks_sizes_and_directory_limits(tmp_path, monkeypatch):
     monkeypatch.setattr(ranking, "MAX_CANDIDATES", 2)
     with pytest.raises(ValueError, match="256 张"):
         ranking.rank_references(recipe, query, refs)
+    with pytest.raises(ValueError, match="256 张"):
+        ranking.rank_references(recipe, query, refs, exclude_query_copies=True)
     monkeypatch.setattr(ranking, "MAX_CANDIDATES", 20)
     monkeypatch.setattr(ranking, "MAX_DIRECTORY_ENTRIES", 2)
     with pytest.raises(ValueError, match="4096"):
@@ -521,3 +528,87 @@ def test_sheet_group_cleans_own_json_if_second_file_appears(tmp_path, monkeypatc
         )
     assert exc.value.code != 0
     assert not out.exists() and pic.read_bytes() == b"keep"
+
+
+@pytest.mark.parametrize(
+    "metric,order", [("cosine_similarity", "max"), ("l2_distance", "min")]
+)
+def test_exclude_query_copies_before_ranking_and_sheet(
+    tmp_path, metric, order, monkeypatch
+):
+    from ranking_sheet import CELL_W, HEADER_H, THUMB_H, THUMB_W, thumbnail
+
+    refs = tmp_path / "refs"
+    refs.mkdir()
+    recipe, query = tmp_path / "step.json", refs / "00-query.png"
+    recipe_file(recipe, "hog_compare", cell=8, bins=6)
+    y, x = np.mgrid[:32, :48]
+    a, b = np.uint8(x * 3), np.uint8(y * 3)
+    save(query, a)
+    (refs / "01-copy.png").write_bytes(query.read_bytes())
+    os.link(query, refs / "02-hard.png")
+    (refs / "03-corrupt.png").write_bytes(b"not an image")
+    save(refs / "05-other.png", b)
+    # Same decoded pixels, different encoded file: must stay eligible.
+    ok, bmp = cv2.imencode(".bmp", a)
+    assert ok
+    (refs / "04-new-format.bmp").write_bytes(bmp.tobytes())
+    out, pic = tmp_path / "filtered.json", tmp_path / "top.png"
+    done = invoke(
+        recipe,
+        query,
+        refs,
+        out,
+        "--metric",
+        metric,
+        "--exclude-query-copies",
+        "--sheet",
+        str(pic),
+        "--top-k",
+        "2",
+    )
+    assert done.returncode == 0, done.stderr
+    result = json.loads(out.read_text())
+    assert result["order"] == order and result["exclude_query_copies"] is True
+    assert {k: v for k, v in result["counts"].items() if v} == {
+        "ranked": 2,
+        "excluded": 3,
+        "error": 1,
+    }
+    ranked, skipped = result["results"][:2], result["results"][2:5]
+    assert [(r["rank"], r["reference"]) for r in ranked] == [
+        (1, "04-new-format.bmp"),
+        (2, "05-other.png"),
+    ]
+    assert [(r["reference"], r["reason"]) for r in skipped] == [
+        ("00-query.png", "same_file_as_query"),
+        ("01-copy.png", "identical_query_bytes"),
+        ("02-hard.png", "same_file_as_query"),
+    ]
+    assert all(
+        r["status"] == "excluded"
+        and r["rank"] is None
+        and r["score"] is None
+        and "report" not in r
+        for r in skipped
+    )
+    assert result["results"][-1]["status"] == "error"
+    sheet = cv2.imread(str(pic), -1)
+    for i, image in enumerate([a, b]):
+        x0, y0 = i * CELL_W + 12, HEADER_H + 28
+        np.testing.assert_array_equal(
+            sheet[y0 : y0 + THUMB_H, x0 : x0 + THUMB_W], thumbnail(image)
+        )
+
+    calls = []
+
+    def count_run(*args, **kwargs):
+        calls.append(1)
+        return run(*args, **kwargs)
+
+    monkeypatch.setattr(ranking, "run", count_run)
+    assert (
+        ranking.rank_references(recipe, query, refs, metric, exclude_query_copies=True)
+        == result
+    )
+    assert len(calls) == 2
