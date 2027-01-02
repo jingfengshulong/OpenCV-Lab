@@ -95,3 +95,76 @@ def test_resource_checks_before_warp(monkeypatch):
                 corners([(0, 0), (100, 99), (100, 100), (0, 1)]), canvas="按边长估计"
             ),
         )
+
+
+@pytest.mark.parametrize("shape", [(2, 2), (19, 33), (19, 33, 3)])
+@pytest.mark.parametrize(
+    "interp,flag",
+    [
+        ("最近邻", cv2.INTER_NEAREST),
+        ("线性", cv2.INTER_LINEAR),
+        ("三次", cv2.INTER_CUBIC),
+        ("Lanczos", cv2.INTER_LANCZOS4),
+    ],
+)
+@pytest.mark.parametrize(
+    "edge,border",
+    [
+        ("填黑", cv2.BORDER_CONSTANT),
+        ("复制", cv2.BORDER_REPLICATE),
+    ],
+)
+def test_sampling_matches_native_and_independent_export(
+    shape, interp, flag, edge, border
+):
+    rng = np.random.default_rng(403)
+    a = rng.choice(np.array([0, 37, 255], np.uint8), size=shape)
+    h, w = shape[:2]
+    # A 2x2 input has exactly one square pixel of quad area.
+    source = (
+        [(0, 0), (100, 0), (100, 100), (0, 100)]
+        if h == 2
+        else [(0, 0), (100, 0), (87.5, 100), (0, 75)]
+    )
+    params = current(
+        corners(source), canvas="指定尺寸", out_w=41, out_h=27, interp=interp, edge=edge
+    )
+    src = np.float32([[x * (w - 1) / 100, y * (h - 1) / 100] for x, y in source])
+    dst = np.float32([(0, 0), (40, 0), (40, 26), (0, 26)])
+    mat = cv2.getPerspectiveTransform(src, dst)
+    expected = cv2.warpPerspective(a, mat, (41, 27), flags=flag, borderMode=border)
+    code = {"__name__": "independent"}
+    exec(export("perspective", params), code)
+    for actual in [run(a, "perspective", params), code["process"](a)]:
+        np.testing.assert_array_equal(actual, expected)
+    if interp == "最近邻":
+        assert set(np.unique(expected)) <= {0, 37, 255}
+    if interp in ("三次", "Lanczos"):
+        opposite = cv2.BORDER_REPLICATE if edge == "填黑" else cv2.BORDER_CONSTANT
+        assert not np.array_equal(
+            expected,
+            cv2.warpPerspective(a, mat, (41, 27), flags=flag, borderMode=opposite),
+        )
+
+
+@pytest.mark.parametrize("canvas", ["输入尺寸", "按边长估计", "指定尺寸"])
+def test_previous_canvas_recipe_keeps_pixels_and_rejects_partial_sampling(canvas):
+    a = np.zeros((17, 31), np.uint8)
+    a[:, 12:] = 255
+    old = {**BOX, "canvas": canvas, "out_w": 43, "out_h": 21}
+    assert validate("perspective", old) == current(old)
+    src = np.float32([[3, 3.2], [21, 3.2], [21, 8], [3, 8]])
+    w, h = {"输入尺寸": (31, 17), "按边长估计": (19, 6), "指定尺寸": (43, 21)}[canvas]
+    dst = np.float32([(0, 0), (w - 1, 0), (w - 1, h - 1), (0, h - 1)])
+    expected = cv2.warpPerspective(a, cv2.getPerspectiveTransform(src, dst), (w, h))
+    np.testing.assert_array_equal(run(a, "perspective", old), expected)
+    for bad in [
+        {**old, "edge": "复制"},
+        {**old, "interp": "三次"},
+        {**old, "unknown": 1},
+    ]:
+        with pytest.raises(ValueError, match="参数缺失"):
+            validate("perspective", bad)
+    for bad in [current(old, interp="区域"), current(old, edge="透明")]:
+        with pytest.raises(ValueError, match="取值"):
+            validate("perspective", bad)

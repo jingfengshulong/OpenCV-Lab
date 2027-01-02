@@ -18,18 +18,13 @@ def validate(key, params):
     if type(key) is not str or key not in OPS or type(params) is not dict:
         raise ValueError("未知算子或参数格式错误")
     spec = OPS[key]["params"]
-    # Only migrate the *complete* pre-canvas schema; partial or unknown fields remain errors.
-    if key == "perspective" and set(params) == {
-        "x1",
-        "y1",
-        "x2",
-        "y2",
-        "x3",
-        "y3",
-        "x4",
-        "y4",
-    }:
-        params = {**{p["key"]: p["default"] for p in spec}, **params}
+    if key == "perspective":
+        # Migrate only the two complete historical schemas, not partial new ones.
+        points = {"x1", "y1", "x2", "y2", "x3", "y3", "x4", "y4"}
+        if set(params) == points:
+            params = {**params, "canvas": "输入尺寸", "out_w": 640, "out_h": 480}
+        if set(params) == points | {"canvas", "out_w", "out_h"}:
+            params = {**params, "interp": "线性", "edge": "填黑"}
     if key == "external_match" and set(params) == {"ref", "view", "minimum"}:
         params = {**params, "method": "TM_CCOEFF_NORMED"}
     if key == "corners" and set(params) == {"count", "quality", "distance"}:
