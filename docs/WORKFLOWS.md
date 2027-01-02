@@ -37,7 +37,13 @@
     # 可选：新建 PNG 排名联系表（JSON 不截断）
     python rank_references.py step.json query.png references ranks-sheet.json --sheet top.png --top-k 12
 
-HOG 可选 --metric l2_distance（小优）；默认余弦大优。LBP 默认 Hellinger 小优，傅里叶/Hu 默认距离小优，SSIM 默认大优。工具只收一个启用比较步骤，采用同一配置逐图运行，不递归、不跟随链接、最多 256 张。错误或未定义分数不排有效名次，同分按名称稳定排列。JSON 保存实际报告和分数，不自动剔除与查询相同的文件，也不覆盖输出。可同时生成最多 24 张有效排名缩略图及查询图，放在同一图库外目录，按 JSON 名次核对精确名称/分数。传统基线不等于检索准确率评估或向量数据库；准确率需要另外准备独立、有标签的图库和查询集。
+HOG 可选 --metric l2_distance（小优）；默认余弦大优。LBP 默认 Hellinger 小优，傅里叶/Hu 默认距离小优，SSIM 默认大优。工具只收一个启用比较步骤，采用同一配置逐图运行，不递归、不跟随链接、最多 256 张。错误或未定义分数不排有效名次，同分按名称稳定排列。JSON 保存实际报告和分数，默认不剔除与查询相同的文件，也不覆盖输出。可同时生成最多 24 张有效排名缩略图及查询图，放在同一图库外目录，按 JSON 名次核对精确名称/分数。传统基线不等于检索准确率评估或向量数据库；准确率需要另外准备独立、有标签的图库和查询集。
+
+如需避免查询图自身占据第一名，可在排名时启用精确副本排除：
+
+    python rank_references.py step.json query.png references ranks-filtered.json --exclude-query-copies --sheet filtered.png --top-k 12
+
+查询文件本身或其硬链接（`same_file_as_query`）、与查询图文件字节完全相同的独立副本（`identical_query_bytes`）都不参与评分、排名或缩略图。JSON 仍列出这些行，状态为 `excluded`，名次和分数为 null；无效文件仍按原规则报错。最多 256 个候选的限制在排除前检查。即使解码后像素一致，不同编码或元数据的文件也不会按副本排除；此选项不判断近重复，也不在参考图之间去重。要判断是否找全匹配，仍需独立清单标注同次拍摄的分组和每个查询的全部正例。
 
 ## 3. 棋盘格检测 → 标定 K/D → 校正
 
