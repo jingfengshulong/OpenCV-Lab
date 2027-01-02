@@ -924,10 +924,37 @@ def affine(a, tx, ty, shear):
     num(
         "out_h", "指定高度 px", 480, 2, 4096, "仅指定尺寸时生效；最多 4,194,304 像素。"
     ),
+    choice(
+        "interp",
+        "插值",
+        "线性",
+        ["最近邻", "线性", "三次", "Lanczos"],
+        "照片默认线性。二值掩模或类别标签请选最近邻，避免混出不存在的标签。",
+    ),
+    choice(
+        "edge",
+        "超界像素",
+        "填黑",
+        ["填黑", "复制"],
+        "插值核采样到原图边界外时填 0，或复制最近的边缘像素；不改变四点与画布。",
+    ),
     editor="quad",
 )
 def perspective(
-    a, x1, y1, x2, y2, x3, y3, x4, y4, canvas="输入尺寸", out_w=640, out_h=480
+    a,
+    x1,
+    y1,
+    x2,
+    y2,
+    x3,
+    y3,
+    x4,
+    y4,
+    canvas="输入尺寸",
+    out_w=640,
+    out_h=480,
+    interp="线性",
+    edge="填黑",
 ):
     h, w = a.shape[:2]
     src = (
@@ -947,7 +974,21 @@ def perspective(
         h = max(2, 1 + int(max(spans[1], spans[3]) + 0.5))
     bounds(w, h)
     dst = np.float32([[0, 0], [w - 1, 0], [w - 1, h - 1], [0, h - 1]])
-    return cv2.warpPerspective(a, cv2.getPerspectiveTransform(src, dst), (w, h))
+    flags = {
+        "最近邻": cv2.INTER_NEAREST,
+        "线性": cv2.INTER_LINEAR,
+        "三次": cv2.INTER_CUBIC,
+        "Lanczos": cv2.INTER_LANCZOS4,
+    }
+    border = {"填黑": cv2.BORDER_CONSTANT, "复制": cv2.BORDER_REPLICATE}
+    return cv2.warpPerspective(
+        a,
+        cv2.getPerspectiveTransform(src, dst),
+        (w, h),
+        flags=flags[interp],
+        borderMode=border[edge],
+        borderValue=0,
+    )
 
 
 @op(

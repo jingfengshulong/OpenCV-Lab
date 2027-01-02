@@ -44,6 +44,7 @@ CHECKS = {
     "conversion-metadata": ("conversion_metadata_check.py", 120),
     "flood": ("flood_check.py", 120),
     "rotate": ("rotate_check.py", 120),
+    "perspective": ("perspective_check.py", 120),
     "pixel-probe": ("pixel_probe_check.py", 120),
     "nearest-seed": ("nearest_seed_check.py", 120),
     "lens-correct": ("lens_correct_check.py", 120),
